@@ -1,0 +1,43 @@
+{
+  "generatedAt": "2026-12-24T16:35:58.365Z",
+  "textures": [
+    {
+      "slot": "stone",
+      "label": "古旧青石板",
+      "source": "Poly Haven",
+      "id": "large_grey_tiles",
+      "license": "CC0",
+      "page": "https://polyhaven.com/a/large_grey_tiles"
+    },
+    {
+      "slot": "wood",
+      "label": "深褐明式旧木",
+      "source": "Poly Haven",
+      "id": "weathered_brown_planks",
+      "license": "CC0",
+      "page": "https://polyhaven.com/a/weathered_brown_planks"
+    },
+    {
+      "slot": "roof",
+      "label": "青灰筒瓦",
+      "source": "Poly Haven",
+      "id": "roof_09",
+      "license": "CC0",
+      "page": "https://polyhaven.com/a/roof_09"
+    },
+    {
+      "slot": "plaster",
+      "label": "关中米白旧灰墙",
+      "source": "Poly Haven",
+      "id": "white_rough_plaster",
+      "license": "CC0",
+      "page": "https://polyhaven.com/a/white_rough_plaster"
+    }
+  ],
+  "hdri": {
+    "id": "belfast_sunset_puresky",
+    "source": "Poly Haven",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/belfast_sunset_puresky"
+  }
+}

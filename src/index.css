@@ -1,0 +1,186 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  outline: none;
+}
+
+@layer components {
+  .hud-panel {
+    background: linear-gradient(180deg, rgba(40, 24, 14, 0.82), rgba(22, 13, 8, 0.82));
+    border: 1px solid rgba(232, 194, 90, 0.45);
+    border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+  }
+  .paper-card {
+    background:
+      radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.35), transparent 60%),
+      linear-gradient(180deg, #f4e6c6, #e9d5ab);
+    border: 3px double #6b4a2a;
+    border-radius: 6px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(120, 80, 30, 0.25);
+  }
+  .seal {
+    @apply font-kai;
+    width: 88px;
+    height: 88px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #f6e7c8;
+    background: #b3261e;
+    border-radius: 8px;
+    font-size: 34px;
+    letter-spacing: 2px;
+    transform: rotate(-6deg);
+    box-shadow: inset 0 0 0 4px #f6e7c8, inset 0 0 0 6px #b3261e;
+  }
+  .btn-red {
+    @apply font-kai;
+    font-size: 26px;
+    padding: 10px 42px;
+    color: #fff4d6;
+    background: linear-gradient(180deg, #c8352a, #8f1d16);
+    border: 2px solid #e8c25a;
+    border-radius: 6px;
+    box-shadow: 0 6px 0 #5a120c, 0 10px 20px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    transition: transform 0.08s;
+  }
+  .btn-red:hover {
+    transform: translateY(-2px);
+  }
+  .btn-red:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #5a120c;
+  }
+  .danmaku {
+    background: linear-gradient(90deg, rgba(20, 10, 6, 0.78), rgba(20, 10, 6, 0.35));
+    border-left: 3px solid #e8c25a;
+    padding: 5px 10px;
+    border-radius: 4px;
+    font-size: 14px;
+    line-height: 1.45;
+    animation: dmIn 0.35s ease-out;
+  }
+  .banner-scroll {
+    background: linear-gradient(180deg, #f4e6c6, #e6cf9e);
+    border-top: 6px solid #6b4a2a;
+    border-bottom: 6px solid #6b4a2a;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
+  .grade-stamp {
+    @apply font-kai;
+    position: absolute;
+    right: 34px;
+    top: 26px;
+    width: 96px;
+    height: 96px;
+    border: 5px solid currentColor;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 64px;
+    font-weight: 900;
+    transform: rotate(-14deg);
+    opacity: 0.88;
+    animation: stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+}
+
+/* 飘字 */
+.fl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform, opacity;
+  font-weight: 800;
+}
+.fl-dmg {
+  font-size: 22px;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 2px 2px 0 #3a1a0a;
+}
+.fl-crit {
+  font-size: 32px;
+  color: #ffd84a;
+  text-shadow: 0 0 6px #ff6a00, 2px 2px 0 #5a1a00;
+}
+.fl-heal {
+  font-size: 19px;
+  color: #ff8a70;
+  text-shadow: 0 0 3px #000, 1px 1px 0 #3a0a0a;
+}
+.fl-coin {
+  font-size: 22px;
+  color: #ffe27a;
+  text-shadow: 0 0 6px #b07a00, 1px 1px 0 #3a2a00;
+}
+.fl-bubble {
+  font-size: 15px;
+  font-weight: 600;
+  color: #2a1a10;
+  background: #fff8e6;
+  border: 2px solid #3a2a1a;
+  border-radius: 14px;
+  padding: 4px 12px;
+  box-shadow: 2px 3px 0 rgba(0, 0, 0, 0.35);
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif;
+}
+.fl-shout {
+  font-size: 38px;
+  color: #ffe9a0;
+  -webkit-text-stroke: 1.5px #8f1d16;
+  text-shadow: 0 0 12px rgba(255, 140, 40, 0.9), 3px 3px 0 #5a120c;
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif;
+  font-weight: 900;
+}
+
+@keyframes dmIn {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes bannerIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -20px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@keyframes stamp {
+  from {
+    transform: rotate(-14deg) scale(2.4);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-14deg) scale(1);
+    opacity: 0.88;
+  }
+}

@@ -1,0 +1,19 @@
+# deps & build
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+*.local
+
+# 临时考据 / 自检截图（不提交版权图片）
+.tmp-refs/
+.tmp-shots/
+
+# logs & editors
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
