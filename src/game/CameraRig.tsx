@@ -29,6 +29,10 @@ export function CameraRig() {
   const ray = useRef<InstanceType<typeof rapier.Ray> | null>(null);
 
   useFrame((_, raw) => {
+    if (R.tabHidden) {
+      takeMouse();
+      return;
+    }
     const dt = Math.min(raw, 0.05);
     if (R.debugShot && SHOTS[R.debugShot]) {
       const s = SHOTS[R.debugShot];

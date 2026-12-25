@@ -46,6 +46,10 @@ interface HudState {
   locked: boolean;
   muted: boolean;
   banner: { text: string; sub?: string; at: number } | null;
+  /** Rapier WASM 物理世界是否已初始化完成 */
+  physicsReady: boolean;
+  /** 浏览器标签页是否处于后台隐藏状态 */
+  tabHidden: boolean;
   /** 每次重开 +1，用于重新挂载家具 / 敌人 */
   run: number;
   set: (p: Partial<HudState>) => void;
@@ -75,6 +79,8 @@ export const useHud = create<HudState>((set, get) => ({
   locked: false,
   muted: false,
   banner: null,
+  physicsReady: false,
+  tabHidden: false,
   run: 0,
   set: (p) => set(p),
   say: (who, text) => {

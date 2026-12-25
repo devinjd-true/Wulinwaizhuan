@@ -180,6 +180,9 @@ export const R = {
   shake: 0,
   slowmo: 0,
   paused: true,
+  tabHidden: false,
+  /** 切回标签页后的短暂保护期（秒），屏蔽首帧物理速度突变 */
+  resumeGuard: 0,
   debugShot: null as string | null,
 
   // ---- 玩家 ----
@@ -310,9 +313,9 @@ export function hitstop(sec = 0.04) {
   R.hitstop = Math.max(R.hitstop, sec);
 }
 
-/** 模拟用 dt：顿帧时为 0，慢动作时缩放 */
+/** 模拟用 dt：后台隐藏或顿帧时为 0，慢动作时缩放 */
 export function simDt(raw: number) {
-  if (R.hitstop > 0) return 0;
+  if (R.tabHidden || R.hitstop > 0) return 0;
   return Math.min(raw, 0.05) * (R.slowmo > 0 ? 0.35 : 1);
 }
 

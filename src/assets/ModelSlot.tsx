@@ -9,8 +9,9 @@ import { MODELS, customModelUrl, type ModelId } from './models.config';
 const probe = new Map<ModelId, Promise<boolean>>();
 const known = new Map<ModelId, boolean>();
 
-/** 用 HEAD + 魔数校验探测（Vite dev 对缺失文件会回退 index.html，需要排除） */
+/** 用 Range 请求 + 魔数校验探测（仅在 models.config.ts 中 enabled: true 时触发，避免线上刷 404） */
 export function probeModel(id: ModelId): Promise<boolean> {
+  if (!MODELS[id].enabled) return Promise.resolve(false);
   let p = probe.get(id);
   if (!p) {
     p = (async () => {
@@ -35,15 +36,20 @@ export function probeModel(id: ModelId): Promise<boolean> {
 }
 
 export function useCustomModel(id: ModelId) {
-  const [ok, setOk] = useState<boolean>(known.get(id) ?? false);
+  const enabled = Boolean(MODELS[id].enabled);
+  const [ok, setOk] = useState<boolean>(enabled ? (known.get(id) ?? false) : false);
   useEffect(() => {
+    if (!enabled) {
+      setOk(false);
+      return;
+    }
     let alive = true;
     void probeModel(id).then((v) => alive && setOk(v));
     return () => {
       alive = false;
     };
-  }, [id]);
-  return ok;
+  }, [id, enabled]);
+  return enabled && ok;
 }
 
 class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, { err: boolean }> {

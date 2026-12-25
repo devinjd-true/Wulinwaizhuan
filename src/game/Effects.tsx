@@ -55,7 +55,7 @@ function Particles() {
   }, []);
   useFrame((_, raw) => {
     const m = mesh.current;
-    if (!m) return;
+    if (!m || R.tabHidden) return;
     const dt = R.hitstop > 0 ? 0 : Math.min(raw, 0.05);
     // 消费事件
     while (R.fxQueue.length) {
@@ -245,6 +245,7 @@ function Slashes() {
   const pillarGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 5, 24, 1, true), []);
   const planeGeo = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
   useFrame((_, raw) => {
+    if (R.tabHidden) return;
     const dt = R.hitstop > 0 ? 0 : Math.min(raw, 0.05);
     for (const s of R.slashes) s.t += dt;
     R.slashes = R.slashes.filter((s) => s.t < s.dur);
@@ -709,6 +710,7 @@ function FloatProjector() {
   }, []);
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, raw) => {
+    if (R.tabHidden) return;
     const dt = Math.min(raw, 0.05);
     for (const f of R.floats) f.t += dt;
     R.floats = R.floats.filter((f) => f.t < f.dur);

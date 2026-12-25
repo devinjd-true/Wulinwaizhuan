@@ -1,5 +1,5 @@
 /** App.tsx —— 画布 + 物理世界 + HUD 组装 */
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import * as THREE from 'three';
@@ -13,7 +13,8 @@ import { Effects } from './game/Effects';
 import { Director, TongNPC, Showcase, startGame } from './game/Director';
 import { CameraRig } from './game/CameraRig';
 import { HUD } from './ui/HUD';
-import { bindInput } from './game/input';
+import { bindInput, clearAllInput } from './game/input';
+import { setTabSuspended } from './game/audio';
 import { useHud } from './game/store';
 import { R } from './game/runtime';
 import { damageEnemy } from './game/combat';
@@ -23,8 +24,37 @@ import { ROOF } from './game/layout';
 const shot = new URLSearchParams(location.search).get('shot');
 if (shot) R.debugShot = shot;
 
+/** Rapier WASM 初始化完成后挂载，通知 HUD 物理引擎已就绪 */
+function PhysicsReady() {
+  useEffect(() => {
+    useHud.getState().set({ physicsReady: true });
+  }, []);
+  return null;
+}
+
 export default function App() {
   const run = useHud((s) => s.run);
+  const [tabHidden, setTabHidden] = useState<boolean>(() => (typeof document !== 'undefined' ? document.hidden : false));
+
+  // 标签页切换时自动暂停物理与游戏循环，防止切回瞬间 timeStep="vary" 产生大步长导致家具穿模
+  useEffect(() => {
+    const syncVisibility = () => {
+      const hidden = document.hidden;
+      R.tabHidden = hidden;
+      if (hidden) {
+        clearAllInput();
+      } else {
+        R.resumeGuard = 0.35;
+      }
+      setTabSuspended(hidden);
+      setTabHidden(hidden);
+      useHud.getState().set({ tabHidden: hidden });
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
+
   useEffect(() => {
     if (!shot) return;
     const t = setTimeout(() => {
@@ -68,7 +98,8 @@ export default function App() {
         }}
       >
         <Suspense fallback={null}>
-          <Physics timeStep="vary" gravity={[0, -20, 0]}>
+          <Physics paused={tabHidden} timeStep="vary" gravity={[0, -20, 0]}>
+            <PhysicsReady />
             <Inn />
             <Outdoors />
             <Props key={`p${run}`} />

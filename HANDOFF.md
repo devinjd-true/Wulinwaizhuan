@@ -4,24 +4,21 @@
 
 ---
 
-## 1. Mac 本地一键拉取与运行
+## 1. 线上访问与云端 Live Preview
 
-```bash
-# 克隆到 ~/Projects/武林外传
-git clone https://github.com/devinjd-true/Wulinwaizhuan.git ~/Projects/武林外传
-cd ~/Projects/武林外传
+本项目全程在云端开发与运行，无需本地拉代码：
 
-npm install          # Node 18+（推荐 20/22）
-npm run dev          # 开发服务器，终端会打印本地访问地址，用浏览器打开即可
+- **GitHub Pages 线上地址**：https://devinjd-true.github.io/Wulinwaizhuan/
+  - 已配置 `.github/workflows/deploy.yml`：每次推送到 `main` 分支（或手动触发 `workflow_dispatch`）时，自动执行 `npm ci && npm run build` 并将 `dist/` 部署至 GitHub Pages。
+  - `vite.config.ts` 已设置 `base: './'`，全部 PBR 贴图、HDRI 与自定义 `.glb` 均基于 `import.meta.env.BASE_URL` 拼接，子路径部署零 404。
+- **云端 Live Preview**：在云端会话的 Preview 卡片中可直接打开实时试玩；开发调试时在云端工作区执行：
+  - `npm run build` — TypeScript 校验 + 生产构建（当前零报错）
+  - `npm run preview` — 启动生产静态预览服务（默认端口 `4173`）
+  - `npm run smoke` — Playwright 无头实机冒烟测试（检测运行时错误与资源 404）
+  - `npm run snapshot` — Playwright 固定机位视觉截图自检
+  - `npm run fetch-assets` — 重新从 Poly Haven 拉取 CC0 PBR 贴图与 HDRI（已入库，一般无需重跑）
 
-# 可选
-npm run build        # 生产构建（tsc -b && vite build，当前零报错）
-npm run preview      # 预览生产包
-npm run fetch-assets # 重新从 Poly Haven 拉取 PBR 贴图 / HDRI（仓库里已带好，一般不需要）
-npm run snapshot     # 视觉自检截图（需先 build；首次需 npx playwright install chromium）
-```
-
-> 若 `npm install` 时 npm 提示 esbuild 安装脚本被拦截（npm 11 的 allow-scripts 策略），执行 `npm install-scripts approve esbuild && npm rebuild esbuild` 即可。
+> 首次在 GitHub 仓库开启 Pages 时，请确认仓库 `Settings → Pages → Source` 设为 **GitHub Actions**（工作流已自动适配）。
 
 ### 操作
 
@@ -91,7 +88,7 @@ npm run snapshot     # 视觉自检截图（需先 build；首次需 npx playwri
 
 所有角色和核心道具都通过 `<ModelSlot id="...">` 统一挂载：
 
-1. 把同名文件放进 `public/assets/custom/`，刷新页面即自动替换，无需改代码：
+1. 把同名文件放进 `public/assets/custom/`，并在 `src/assets/models.config.ts` 将对应条目的 `enabled` 设为 `true`，刷新页面即可替换程序化模型（默认全部为 `enabled: false`，线上启动不发 `.glb` 请求、零 404）：
 
    | id | 文件名 | 说明 |
    | --- | --- | --- |
@@ -102,7 +99,7 @@ npm run snapshot     # 视觉自检截图（需先 build；首次需 npx playwri
    | lantern | `lantern.glb` | 预留 |
 
 2. 在 `MODELS` 里调 `scale`（程序化角色约 1.6m 高）、`yOffset`（脚底对齐）、`rotationY`（程序化模型面朝 +Z）、`animation`（glb 内待机动画名，自动循环）。
-3. 加载器先用 Range 请求校验 `glTF` 魔数，文件不存在 / 损坏时静默回退到程序化模型，不会白屏。
+3. 启用后加载器会先用 Range 请求校验 `glTF` 魔数，文件不存在 / 损坏时静默回退到程序化模型，不会白屏。
 4. 自定义角色目前只播放一个循环动画；若要接战斗动作，在 `ModelSlot.tsx` 的 `Gltf` 里按 `R.playerAnim.state` 切换 `actions` 即可。
 
 ---

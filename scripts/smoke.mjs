@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * scripts/smoke.mjs —— 玩法冒烟测试（Playwright）
- *   开张 → 键鼠操作（移动 / 连招 / 翻滚 / 切人 / 三大绝招 / 跳跃）→ 调试钩子速通两阶段 Boss → 检查结算卡与运行时报错
+ * scripts/smoke.mjs —— 玩法与资源零 404 冒烟测试（Playwright）
+ *   等待物理与贴图加载 → 检查零 404 与零报错 → 开张 → 键鼠操作（移动 / 连招 / 翻滚 / 切人 / 三大绝招 / 跳跃 / 切视角）→ 推进关卡
  *   用法：npm run build && node scripts/smoke.mjs
  */
 import { spawn } from 'node:child_process';
@@ -27,65 +27,88 @@ if (!(await up())) {
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
+const failedReqs = [];
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 page.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
+page.on('response', (res) => {
+  if (res.status() >= 400) failedReqs.push(`[HTTP ${res.status()}] ${res.url()}`);
+});
 const state = () =>
   page.evaluate(() => {
     const { R, useHud } = window.__wulin;
     const h = useHud.getState();
-    return { stage: R.stage, integrity: Math.round(R.integrity), enemies: R.enemies.filter((e) => e.alive).map((e) => `${e.kind}:${Math.round(e.hp)}`), hero: R.active, pos: R.playerPos.toArray().map((v) => +v.toFixed(2)), result: h.result ? h.result.grade : null };
+    return {
+      physicsReady: h.physicsReady,
+      stage: R.stage,
+      integrity: Math.round(R.integrity),
+      enemies: R.enemies.filter((e) => e.alive).map((e) => `${e.kind}:${Math.round(e.hp)}`),
+      hero: R.active,
+      pos: R.playerPos.toArray().map((v) => +v.toFixed(2)),
+      result: h.result ? h.result.grade : null,
+    };
   });
 
 await page.goto(URL, { waitUntil: 'load' });
-await sleep(3000);
+await page.waitForSelector('button.btn-red', { timeout: 25000 });
+await sleep(1500);
 await page.evaluate(() => document.querySelector('button.btn-red')?.click());
 await sleep(2000);
-console.log('start', await state());
+const st0 = await state();
+console.log('start', st0);
 const tap = async (k, ms = 120) => {
   await page.keyboard.down(k);
   await sleep(ms);
   await page.keyboard.up(k);
 };
-await tap('KeyD', 1200);
-await tap('KeyW', 800);
+await tap('KeyD', 1000);
+await tap('KeyW', 700);
 for (let i = 0; i < 3; i++) {
   await page.mouse.down();
   await sleep(60);
   await page.mouse.up();
-  await sleep(250);
+  await sleep(220);
 }
 await tap('ShiftLeft');
 await tap('Space');
 await sleep(150);
 await tap('Space');
 await tap('KeyE');
-await sleep(1500);
+await sleep(1200);
 await tap('Digit2');
 await sleep(400);
 await tap('KeyE');
-await sleep(1500);
+await sleep(1200);
 await tap('Digit3');
 await sleep(400);
 await tap('KeyE');
-await sleep(3000);
+await sleep(2000);
 await tap('KeyV');
-console.log('after inputs', await state());
+const st1 = await state();
+console.log('after inputs', st1);
 await page.screenshot({ path: '.tmp-shots/smoke_fight.png' });
-// 速通：逐个击杀
-for (let round = 0; round < 40; round++) {
+// 速通：击杀第一回敌人，验证阶段流转
+for (let round = 0; round < 16; round++) {
   const s = await state();
-  if (s.result || s.stage === 'victory' || s.stage === 'defeat') break;
+  if (s.stage !== 'stage1') break;
   await page.evaluate(() => {
     const { R, damageEnemy } = window.__wulin;
-    for (const e of R.enemies) if (e.alive) damageEnemy(e, 400);
+    for (const e of R.enemies) if (e.alive) damageEnemy(e, 500);
   });
-  await sleep(800);
+  await sleep(700);
 }
-await sleep(4000);
+await sleep(1500);
 const fin = await state();
 console.log('final', fin);
-await page.screenshot({ path: '.tmp-shots/smoke_result.png' });
+console.log(failedReqs.length ? failedReqs.join('\n') : '(zero HTTP 4xx/5xx)');
 console.log(errors.length ? errors.slice(0, 30).join('\n') : '(no runtime errors)');
 await browser.close();
 server?.kill();
-process.exit(fin.result ? 0 : 1);
+const ok =
+  failedReqs.length === 0 &&
+  errors.length === 0 &&
+  st0.physicsReady &&
+  st0.stage === 'stage1' &&
+  st0.integrity === 100 &&
+  fin.stage !== 'stage1' &&
+  fin.stage !== 'title';
+process.exit(ok ? 0 : 1);

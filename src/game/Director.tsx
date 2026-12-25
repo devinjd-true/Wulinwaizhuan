@@ -91,7 +91,9 @@ function finish(win: boolean) {
 export function Director() {
   const hudT = useRef(0);
   useFrame((_, raw) => {
+    if (R.tabHidden) return;
     const rdt = Math.min(raw, 0.05);
+    R.resumeGuard = Math.max(0, R.resumeGuard - rdt);
     R.time += rdt;
     R.hitstop = Math.max(0, R.hitstop - rdt);
     R.slowmo = Math.max(0, R.slowmo - rdt);

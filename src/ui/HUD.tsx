@@ -1,5 +1,6 @@
-/** HUD.tsx —— 标题页、客栈完好度、佟湘玉小剧场弹幕、Boss 血条与哲学宕机条、英雄卡、连击、横幅、账本风结算卡 */
+/** HUD.tsx —— 标题页、加载进度、客栈完好度、佟湘玉小剧场弹幕、Boss 血条与哲学宕机条、英雄卡、连击、横幅、账本风结算卡 */
 import { useEffect, useMemo, useState } from 'react';
+import { useProgress } from '@react-three/drei';
 import { useHud } from '../game/store';
 import { R, heroOrder, type HeroId } from '../game/runtime';
 import { startGame } from '../game/Director';
@@ -17,7 +18,62 @@ function requestLock() {
   c?.requestPointerLock?.();
 }
 
-function Title() {
+function useLoadProgress() {
+  const physicsReady = useHud((s) => s.physicsReady);
+  const { active, progress, loaded, total } = useProgress();
+  const [settled, setSettled] = useState(false);
+
+  // 合并 Rapier WASM 初始化（前 45%）与 PBR 贴图 / HDRI 加载进度（后 55%）
+  const texPct = total > 0 ? Math.min(100, progress) : physicsReady && !active ? 100 : 0;
+  const pct = Math.min(100, Math.round((physicsReady ? 45 : 18) + texPct * 0.55));
+  const allReady = physicsReady && (!active || progress >= 100);
+
+  useEffect(() => {
+    if (allReady) {
+      const t = setTimeout(() => setSettled(true), 220);
+      return () => clearTimeout(t);
+    }
+  }, [allReady]);
+
+  // 兜底超时：即使某个外部环境拦截了个别资源，也在物理就绪后放行
+  useEffect(() => {
+    if (!physicsReady) return;
+    const t = setTimeout(() => setSettled(true), 5000);
+    return () => clearTimeout(t);
+  }, [physicsReady]);
+
+  const statusText = !physicsReady
+    ? '正在加载 Rapier 物理引擎（WASM）…'
+    : !allReady
+      ? `正在铺设同福客栈青石板与明式木构贴图（${loaded}/${Math.max(total, loaded)}）…`
+      : '客栈一切就绪，随时开张！';
+
+  return { physicsReady, allReady, settled, pct, statusText };
+}
+
+function LoadingOverlay({ pct, statusText }: { pct: number; statusText: string }) {
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-gradient-to-b from-[#1e1510]/95 via-[#2a1d15]/92 to-[#140e0a]/96">
+      <div className="paper-card w-[min(520px,90vw)] px-10 py-8 text-center text-ink">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded border-2 border-cinnabar font-kai text-2xl text-cinnabar">同福</div>
+        <h2 className="font-kai text-4xl tracking-[0.18em] text-cinnabar">武林外传</h2>
+        <p className="mt-1 font-kai text-lg tracking-widest text-ink/80">同福客栈屋顶拆家大作战</p>
+        <div className="mt-6">
+          <div className="mb-1.5 flex items-center justify-between text-xs text-ink/75">
+            <span>{statusText}</span>
+            <span className="font-kai text-sm font-bold text-cinnabar">{pct}%</span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-ink/15 p-[2px]">
+            <div className="h-full rounded-full bg-gradient-to-r from-cinnabar to-[#e5a93c] transition-[width] duration-200" style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+        <p className="mt-4 text-xs text-ink/60">首次加载包含 3D 物理核心与高清 PBR 材质，请稍候片刻</p>
+      </div>
+    </div>
+  );
+}
+
+function Title({ loadingTex, pct, statusText }: { loadingTex: boolean; pct: number; statusText: string }) {
   const start = () => {
     unlockAudio();
     startGame();
@@ -58,6 +114,17 @@ function Title() {
           <div>M 静音 · 后院木梯 / 白展堂二段跳可上屋顶</div>
         </div>
         <p className="mt-4 text-sm text-cinnabar/90">掌柜的提醒：大堂里的八仙桌、长条凳、女儿红都是钱！把 Boss 引到门外大街打，保住“客栈完好度”冲 S 级“关中大侠”。</p>
+        {loadingTex && (
+          <div className="mt-4 rounded border border-ink/15 bg-white/50 px-4 py-2">
+            <div className="flex items-center justify-between text-xs text-ink/75">
+              <span>{statusText}</span>
+              <span className="font-kai font-bold text-cinnabar">{pct}%</span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-ink/15">
+              <div className="h-full rounded-full bg-gradient-to-r from-cinnabar to-[#e5a93c] transition-[width] duration-200" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        )}
         <div className="mt-6 flex justify-center">
           <button onClick={start} className="btn-red">
             开 张 迎 客
@@ -279,6 +346,7 @@ export function HUD() {
   const started = useHud((s) => s.started);
   const muted = useHud((s) => s.muted);
   const set = useHud((s) => s.set);
+  const load = useLoadProgress();
   // M 静音
   useEffect(() => {
     const t = setInterval(() => {
@@ -292,6 +360,7 @@ export function HUD() {
   }, [set]);
   void muted;
   const shot = R.debugShot;
+  const showFullLoader = !shot && !load.physicsReady;
   return (
     <div className="pointer-events-none absolute inset-0 text-paper">
       <div id="floats" className="absolute inset-0 overflow-hidden" />
@@ -306,7 +375,8 @@ export function HUD() {
       )}
       <Banner />
       <div className="pointer-events-auto">
-        {!started && !shot && <Title />}
+        {showFullLoader && <LoadingOverlay pct={load.pct} statusText={load.statusText} />}
+        {!showFullLoader && !started && !shot && <Title loadingTex={!load.settled} pct={load.pct} statusText={load.statusText} />}
         <Result />
       </div>
     </div>

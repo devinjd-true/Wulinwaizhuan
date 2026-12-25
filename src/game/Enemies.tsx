@@ -134,12 +134,16 @@ function EnemyActor({ e }: { e: EnemyState }) {
     nav: null as null | { edge: number; forward: boolean; idx: number; from: Zone; to: Zone },
     leapT: 0,
     leapDur: 1,
+    leapArc: 3.2,
     roofT: 0,
     playerRoofT: 0,
     knifeT: 1.5,
     dashDir: new THREE.Vector3(),
     dashLeft: 0,
     lastPhase: 0,
+    stuckT: 0,
+    stuckAnchor: e.pos.clone(),
+    unstuckCd: 0,
   });
 
   const setState = (ai: string, anim?: AnimState) => {
@@ -165,6 +169,7 @@ function EnemyActor({ e }: { e: EnemyState }) {
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     e.vuln = Math.max(0, e.vuln - dt);
     m.cd = Math.max(0, m.cd - dt);
+    m.unstuckCd = Math.max(0, m.unstuckCd - dt);
     const pp = R.playerPos;
     const toP = tmp.set(pp.x - e.pos.x, 0, pp.z - e.pos.z);
     const dist = toP.length();
@@ -181,12 +186,12 @@ function EnemyActor({ e }: { e: EnemyState }) {
       return;
     }
 
-    // ---- 跳跃（上房 / 下房） ----
+    // ---- 跳跃（上房 / 下房 / 脱困轻功） ----
     if (e.ai === 'leap' && e.leapFrom && e.leapTo) {
       m.leapT += dt;
       const k = Math.min(1, m.leapT / m.leapDur);
       tmp2.lerpVectors(e.leapFrom, e.leapTo, k);
-      tmp2.y += Math.sin(k * Math.PI) * 3.2;
+      tmp2.y += Math.sin(k * Math.PI) * m.leapArc;
       e.pos.copy(tmp2);
       e.yaw = Math.atan2(e.leapTo.x - e.leapFrom.x, e.leapTo.z - e.leapFrom.z);
       e.anim.state = k < 0.5 ? 'jump' : 'fall';
@@ -266,10 +271,39 @@ function EnemyActor({ e }: { e: EnemyState }) {
         e.anim.face = 'normal';
         const tgt = navTarget(playerZone);
         const want = e.kind === 'gongsun' ? 2.2 : e.kind === 'ji' ? 1.6 : 1.3;
+        let dl = 0;
         if (tgt) {
           tmp2.set(tgt.x - e.pos.x, 0, tgt.z - e.pos.z);
-          const dl = tmp2.length();
+          dl = tmp2.length();
           if (dl > (tgt === pp ? want : 0.1)) move.copy(tmp2.divideScalar(dl)).multiplyScalar(d.speed * (e.ai === 'enter' ? 0.8 : 1));
+        }
+        // Boss 追击脱困兜底：持续 1.5s 位移 < 0.3m 时，朝当前目标路点做一次短距离轻功跃出
+        if (e.kind !== 'minion' && tgt && move.lengthSq() > 0.25) {
+          const moved = Math.hypot(e.pos.x - m.stuckAnchor.x, e.pos.z - m.stuckAnchor.z);
+          if (moved >= 0.3) {
+            m.stuckT = 0;
+            m.stuckAnchor.copy(e.pos);
+          } else {
+            m.stuckT += dt;
+            if (m.stuckT >= 1.5 && m.unstuckCd <= 0) {
+              const step = Math.min(dl, 2.8);
+              const nx = dl > 0.01 ? (tgt.x - e.pos.x) / dl : Math.sin(e.yaw);
+              const nz = dl > 0.01 ? (tgt.z - e.pos.z) / dl : Math.cos(e.yaw);
+              const dest = new THREE.Vector3(
+                THREE.MathUtils.clamp(e.pos.x + nx * step, -16, 27),
+                e.onRoof ? e.pos.y : Math.max(0.05, tgt.y),
+                THREE.MathUtils.clamp(e.pos.z + nz * step, -20.5, 20.5),
+              );
+              m.stuckT = 0;
+              m.unstuckCd = 2.6;
+              m.stuckAnchor.copy(dest);
+              startLeap(dest, 0.52, 1.6);
+              return;
+            }
+          }
+        } else {
+          m.stuckT = 0;
+          m.stuckAnchor.copy(e.pos);
         }
         if (move.lengthSq() > 0.01) face = Math.atan2(move.x, move.z);
         else face = Math.atan2(dirP.x, dirP.z);
@@ -565,11 +599,12 @@ function EnemyActor({ e }: { e: EnemyState }) {
         damageProp(p, dmg, new THREE.Vector3(nx * power * mass, up * mass, nz * power * mass));
       }
     }
-    function startLeap(to: THREE.Vector3, dur: number) {
+    function startLeap(to: THREE.Vector3, dur: number, arc = 3.2) {
       e.leapFrom = e.pos.clone();
       e.leapTo = to;
       m.leapT = 0;
       m.leapDur = dur;
+      m.leapArc = arc;
       setState('leap', 'jump');
       sfx.jump();
     }

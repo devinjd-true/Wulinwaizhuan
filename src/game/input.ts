@@ -21,8 +21,16 @@ function onKeyDown(e: KeyboardEvent) {
 function onKeyUp(e: KeyboardEvent) {
   down.delete(e.code);
 }
-function onBlur() {
+export function clearAllInput() {
   down.clear();
+  pressed.clear();
+  mouse.dx = 0;
+  mouse.dy = 0;
+  mouse.dragging = false;
+  mouse.dragDist = 0;
+}
+function onBlur() {
+  clearAllInput();
 }
 
 function onMouseDown(e: MouseEvent) {

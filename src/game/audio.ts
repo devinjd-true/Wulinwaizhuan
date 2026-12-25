@@ -31,6 +31,15 @@ export function setMuted(m: boolean) {
   if (master) master.gain.value = m ? 0 : 0.55;
 }
 
+export function setTabSuspended(hidden: boolean) {
+  if (!ctx) return;
+  if (hidden) {
+    if (ctx.state === 'running') void ctx.suspend();
+  } else if (ctx.state === 'suspended') {
+    void ctx.resume();
+  }
+}
+
 function env(g: GainNode, t0: number, a: number, peak: number, d: number) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(peak, t0 + a);

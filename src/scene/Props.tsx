@@ -165,10 +165,11 @@ function PropBody({ def }: { def: PropDef }) {
 
   useFrame((_, dt) => {
     const b = body.current;
-    if (!b || !state.alive) return;
-    age.current += dt;
-    state.hitCd = Math.max(0, state.hitCd - dt);
-    state.flungT = Math.max(0, state.flungT - dt);
+    if (!b || !state.alive || R.tabHidden) return;
+    const safeDt = Math.min(dt, 0.05);
+    age.current += safeDt;
+    state.hitCd = Math.max(0, state.hitCd - safeDt);
+    state.flungT = Math.max(0, state.flungT - safeDt);
     const v = b.linvel();
     const speed = Math.hypot(v.x, v.y, v.z);
     const t = b.translation();
@@ -195,9 +196,9 @@ function PropBody({ def }: { def: PropDef }) {
       }
     }
     // 高速撞墙 / 落地：速度骤降即视为猛烈撞击
-    // 仅在帧时长稳定（dt < 0.1s）且刚被击飞时判定，防止卡顿大步长造成的穿插弹飞误伤
+    // 仅在帧时长稳定（dt < 0.1s）、非切标签恢复期且刚被击飞时判定，防止卡顿大步长造成的穿插弹飞误伤
     const drop = lastSpeed.current - speed;
-    if (age.current > 1.0 && state.flungT > 0 && dt < 0.1 && drop > 7.5 && state.alive) damageProp(state, drop * 3.2);
+    if (age.current > 1.0 && R.resumeGuard <= 0 && state.flungT > 0 && dt < 0.1 && drop > 7.5 && state.alive) damageProp(state, drop * 3.2);
     lastSpeed.current = speed;
   }, -2);
 
