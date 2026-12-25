@@ -207,15 +207,34 @@ export function paintingTex() {
   });
 }
 
-/** 糊纸木格窗（步步锦），可当发光贴图 */
+/** 糊纸木格窗（步步锦 + 暖黄透光纸纹），可当发光贴图 */
 export function latticeTex() {
   return make('lattice', 512, 512, (g, W, H) => {
-    g.fillStyle = '#f2e3c2';
+    const bg = g.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, W * 0.72);
+    bg.addColorStop(0, '#faebc8');
+    bg.addColorStop(0.65, '#f0dbb0');
+    bg.addColorStop(1, '#d8be8e');
+    g.fillStyle = bg;
     g.fillRect(0, 0, W, H);
-    g.strokeStyle = '#3d2e22';
-    g.lineWidth = 12;
+    // 宣纸细纤维感
+    grain(g, W, H, 0.08, 2200);
+    g.strokeStyle = 'rgba(130,90,45,0.12)';
+    g.lineWidth = 1.5;
+    for (let i = 0; i < 24; i++) {
+      const y = (i / 24) * H;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(W, y + ((i % 3) - 1) * 4);
+      g.stroke();
+    }
+    // 窗棂暗影 + 深木格条
+    g.strokeStyle = 'rgba(40,24,14,0.25)';
+    g.lineWidth = 16;
+    g.strokeRect(10, 10, W - 20, H - 20);
+    g.strokeStyle = '#3b281c';
+    g.lineWidth = 13;
     g.strokeRect(6, 6, W - 12, H - 12);
-    g.lineWidth = 8;
+    g.lineWidth = 9;
     const n = 6;
     for (let i = 1; i < n; i++) {
       g.beginPath();
@@ -278,25 +297,44 @@ export function noticeTex(title: string, body: string) {
   });
 }
 
-/** 吕秀才折扇扇面 */
+/** 吕秀才折扇扇面（宣纸肌理 + 淡墨山水 + 扇骨折痕 + 子曰 + 印章） */
 export function fanTex() {
   return make('fan', 512, 256, (g, W, H) => {
-    g.fillStyle = '#f4ecd6';
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#f5ebd3');
+    bg.addColorStop(1, '#e6d7b4');
+    g.fillStyle = bg;
     g.fillRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(80,60,40,0.35)';
+    grain(g, W, H, 0.1, 1800);
+    // 淡墨远山
+    g.fillStyle = 'rgba(42,38,34,0.16)';
+    g.beginPath();
+    g.moveTo(0, H);
+    g.quadraticCurveTo(W * 0.25, H * 0.45, W * 0.55, H * 0.72);
+    g.quadraticCurveTo(W * 0.78, H * 0.35, W, H * 0.65);
+    g.lineTo(W, H);
+    g.closePath();
+    g.fill();
+    // 折痕阴影
     for (let i = 0; i <= 14; i++) {
+      const x = (i * W) / 14;
+      g.strokeStyle = i % 2 ? 'rgba(70,50,30,0.28)' : 'rgba(255,250,235,0.35)';
+      g.lineWidth = 2;
       g.beginPath();
-      g.moveTo((i * W) / 14, 0);
-      g.lineTo((i * W) / 14, H);
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
       g.stroke();
     }
-    g.font = `700 92px ${KAI}`;
-    g.fillStyle = '#1c140e';
+    g.font = `700 88px ${KAI}`;
+    g.fillStyle = '#1d150f';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('子曰', W / 2 - 40, H / 2);
+    g.fillText('子曰', W / 2 - 42, H * 0.48);
     g.fillStyle = '#b3261e';
-    g.fillRect(W / 2 + 70, H / 2 - 22, 40, 40);
+    g.fillRect(W / 2 + 64, H * 0.42, 36, 36);
+    g.strokeStyle = '#f5ebd3';
+    g.lineWidth = 2;
+    g.strokeRect(W / 2 + 68, H * 0.42 + 4, 28, 28);
   });
 }
 
@@ -327,8 +365,11 @@ export function jarLabelTex() {
     g.rotate(Math.PI / 4);
     g.fillStyle = '#c1271d';
     g.fillRect(-80, -80, 160, 160);
+    g.strokeStyle = '#e5b85c';
+    g.lineWidth = 5;
+    g.strokeRect(-70, -70, 140, 140);
     g.rotate(-Math.PI / 4);
-    g.font = `900 70px ${KAI}`;
+    g.font = `900 72px ${KAI}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#140c07';
@@ -336,209 +377,507 @@ export function jarLabelTex() {
   });
 }
 
+// ---------------- 角色布料织纹 / 暗纹 ----------------
+export type ClothPattern = 'linen' | 'silk' | 'scholar' | 'brocade' | 'twill' | 'towel';
+
+/** 生成可平铺的哑光古风布料贴图（粗布织纹 / 暗纹 / 毛巾织带） */
+export function clothTex(baseHex: string, pattern: ClothPattern, accentHex?: string) {
+  const t = make(`cloth|${baseHex}|${pattern}|${accentHex ?? ''}`, 256, 256, (g, W, H) => {
+    g.fillStyle = baseHex;
+    g.fillRect(0, 0, W, H);
+
+    // 经纬织纹底
+    const step = pattern === 'linen' || pattern === 'towel' ? 4 : 3;
+    for (let y = 0; y < H; y += step) {
+      g.fillStyle = y % (step * 2) === 0 ? 'rgba(255,248,235,0.065)' : 'rgba(18,12,8,0.075)';
+      g.fillRect(0, y, W, 1);
+    }
+    for (let x = 0; x < W; x += step) {
+      g.fillStyle = x % (step * 2) === 0 ? 'rgba(255,248,235,0.05)' : 'rgba(18,12,8,0.065)';
+      g.fillRect(x, 0, 1, H);
+    }
+    // 细微棉麻肌理噪点
+    grain(g, W, H, pattern === 'linen' ? 0.11 : 0.06, 2400);
+
+    if (pattern === 'linen') {
+      // 粗布手工杂丝 + 柔和纵向布褶
+      for (let i = 0; i < 70; i++) {
+        const x = (i * 37) % W;
+        const y = (i * 73) % H;
+        g.fillStyle = i % 2 ? 'rgba(255,245,225,0.1)' : 'rgba(20,14,10,0.1)';
+        g.fillRect(x, y, 10 + (i % 14), 1.5);
+      }
+    } else if (pattern === 'silk') {
+      // 柔和云纹/花卉暗纹（郭芙蓉 / 佟湘玉）
+      g.strokeStyle = accentHex ? `${accentHex}38` : 'rgba(255,225,175,0.13)';
+      g.lineWidth = 2;
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          const cx = c * 64 + (r % 2 ? 32 : 0);
+          const cy = r * 64 + 32;
+          g.beginPath();
+          g.arc(cx, cy, 14, 0, Math.PI * 1.4);
+          g.stroke();
+          g.beginPath();
+          g.arc(cx + 10, cy + 4, 8, Math.PI * 0.3, Math.PI * 1.7);
+          g.stroke();
+        }
+      }
+    } else if (pattern === 'scholar') {
+      // 淡雅竹叶暗纹（吕秀才）
+      g.fillStyle = 'rgba(30,50,60,0.07)';
+      for (let i = 0; i < 16; i++) {
+        const cx = ((i * 53) % (W - 20)) + 10;
+        const cy = ((i * 89) % (H - 20)) + 10;
+        g.save();
+        g.translate(cx, cy);
+        g.rotate((i % 5) * 0.45 - 0.8);
+        g.beginPath();
+        g.ellipse(0, 0, 14, 3.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+    } else if (pattern === 'brocade') {
+      // 玄黑暗纹云雷纹（公孙乌龙）
+      g.strokeStyle = accentHex ? `${accentHex}55` : 'rgba(155,45,35,0.22)';
+      g.lineWidth = 2.2;
+      for (let y = 16; y < H; y += 64) {
+        for (let x = 16; x < W; x += 64) {
+          g.strokeRect(x, y, 32, 32);
+          g.strokeRect(x + 7, y + 7, 18, 18);
+        }
+      }
+    } else if (pattern === 'twill') {
+      // 斜纹夜行劲装（姬无命 / 喽啰）
+      g.strokeStyle = accentHex ? `${accentHex}30` : 'rgba(130,90,170,0.11)';
+      g.lineWidth = 1.5;
+      for (let i = -H; i < W + H; i += 10) {
+        g.beginPath();
+        g.moveTo(i, 0);
+        g.lineTo(i + H, H);
+        g.stroke();
+      }
+    } else if (pattern === 'towel') {
+      // 白展堂跑堂毛巾：棉布纹 + 经典靛蓝织条
+      g.fillStyle = 'rgba(48,82,118,0.55)';
+      g.fillRect(0, H * 0.14, W, 10);
+      g.fillRect(0, H * 0.2, W, 4);
+      g.fillRect(0, H * 0.8, W, 4);
+      g.fillRect(0, H * 0.84, W, 10);
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(pattern === 'towel' ? 1 : 2.2, pattern === 'towel' ? 1 : 2.2);
+  return t;
+}
+
+/** 传统红灯笼丝绸贴图（竹骨纵纹 + 金边云纹 + 福/酒字） */
+export function lanternSilkTex(ch: '福' | '酒' = '福') {
+  return make(`lantern|${ch}`, 512, 256, (g, W, H) => {
+    const grd = g.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#7c120d');
+    grd.addColorStop(0.18, '#c22318');
+    grd.addColorStop(0.5, '#e83e1f');
+    grd.addColorStop(0.82, '#c22318');
+    grd.addColorStop(1, '#7c120d');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, W, H);
+    grain(g, W, H, 0.06, 2000);
+    // 纵向竹骨暗影棱
+    const ribs = 16;
+    for (let i = 0; i < ribs; i++) {
+      const x = (i / ribs) * W;
+      const rg = g.createLinearGradient(x - 6, 0, x + 6, 0);
+      rg.addColorStop(0, 'rgba(60,8,4,0)');
+      rg.addColorStop(0.5, 'rgba(55,6,3,0.45)');
+      rg.addColorStop(1, 'rgba(60,8,4,0)');
+      g.fillStyle = rg;
+      g.fillRect(x - 6, 0, 12, H);
+    }
+    // 上下金色云纹滚边
+    g.strokeStyle = 'rgba(242,196,90,0.75)';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(0, 22);
+    g.lineTo(W, 22);
+    g.moveTo(0, H - 22);
+    g.lineTo(W, H - 22);
+    g.stroke();
+    // 两面印「福」或「酒」字圆章
+    for (const cx of [W * 0.25, W * 0.75]) {
+      g.strokeStyle = 'rgba(245,204,102,0.8)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(cx, H / 2, 54, 0, Math.PI * 2);
+      g.stroke();
+      g.font = `900 72px ${KAI}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#ffe596';
+      g.fillText(ch, cx, H / 2 + 4);
+    }
+  });
+}
+
+/** 角色 / 家具接地接触阴影（柔和径向渐变） */
+export function blobShadowTex() {
+  return make('blobShadow', 128, 128, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    const grd = g.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, W * 0.48);
+    grd.addColorStop(0, 'rgba(18,11,6,0.58)');
+    grd.addColorStop(0.45, 'rgba(18,11,6,0.28)');
+    grd.addColorStop(0.78, 'rgba(18,11,6,0.08)');
+    grd.addColorStop(1, 'rgba(18,11,6,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, W, H);
+  });
+}
+
+/** 墙脚接触暗影渐变（地面靠墙 AO 过渡） */
+export function cornerShadowTex() {
+  return make('cornerShadow', 64, 128, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    const grd = g.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, 'rgba(16,10,6,0.36)');
+    grd.addColorStop(0.45, 'rgba(16,10,6,0.14)');
+    grd.addColorStop(1, 'rgba(16,10,6,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, W, H);
+  });
+}
+
+/** Boss 脚底旋转气环贴图（无矩形硬边，纯径向柔和流光） */
+export function bossAuraTex(colorHex: string) {
+  return make(`bossAura|${colorHex}`, 256, 256, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    const cx = W / 2,
+      cy = H / 2;
+    const grd = g.createRadialGradient(cx, cy, 18, cx, cy, 124);
+    grd.addColorStop(0, 'rgba(0,0,0,0)');
+    grd.addColorStop(0.42, `${colorHex}26`);
+    grd.addColorStop(0.68, `${colorHex}bb`);
+    grd.addColorStop(0.84, `${colorHex}40`);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, W, H);
+
+    // 三段流动煞气弧线
+    g.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a0 = (i * Math.PI * 2) / 3;
+      g.strokeStyle = '#ffffff';
+      g.globalAlpha = 0.72;
+      g.lineWidth = 6;
+      g.beginPath();
+      g.arc(cx, cy, 82, a0, a0 + 1.15);
+      g.stroke();
+
+      g.strokeStyle = colorHex;
+      g.globalAlpha = 0.9;
+      g.lineWidth = 10;
+      g.beginPath();
+      g.arc(cx, cy, 64, a0 + 0.4, a0 + 1.45);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  });
+}
+
+/** 翻滚/轻功水墨流光丝带贴图 */
+export function inkTrailTex() {
+  return make('inkTrail', 256, 128, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    const grd = g.createLinearGradient(0, 0, W, 0);
+    grd.addColorStop(0, 'rgba(255,248,236,0)');
+    grd.addColorStop(0.25, 'rgba(255,248,236,0.55)');
+    grd.addColorStop(0.7, 'rgba(255,242,220,0.85)');
+    grd.addColorStop(1, 'rgba(255,248,236,0)');
+    g.fillStyle = grd;
+    // 三缕错落的水墨笔触
+    for (const [y, h, a] of [
+      [H * 0.28, 18, 0.7],
+      [H * 0.5, 28, 1.0],
+      [H * 0.74, 16, 0.65],
+    ] as const) {
+      g.globalAlpha = a;
+      g.beginPath();
+      g.moveTo(8, y);
+      g.quadraticCurveTo(W * 0.5, y - h * 0.9, W - 8, y);
+      g.quadraticCurveTo(W * 0.5, y + h * 0.9, 8, y);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  });
+}
+
+/** 柔和径向发光粒子贴图（彻底替代硬边小方块） */
+export function softGlowTex() {
+  return make('softGlow', 128, 128, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    const grd = g.createRadialGradient(W / 2, H / 2, 2, W / 2, H / 2, W * 0.48);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.28, 'rgba(255,255,255,0.82)');
+    grd.addColorStop(0.62, 'rgba(255,255,255,0.22)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, W, H);
+  });
+}
+
 // ---------------- 五官表情 ----------------
 export type FaceStyle = 'bai' | 'guo' | 'lv' | 'tong' | 'ji' | 'gongsun' | 'minion';
 export type Expr = 'normal' | 'angry' | 'hurt' | 'dizzy' | 'happy';
 
-/** 画在头部前方球面贴片上的五官（512² 高清、透明背景） */
+/** 画在头部前方曲面贴片上的精致国风五官（512² 高清、透明背景） */
 export function faceTex(style: FaceStyle, expr: Expr) {
   return make(`face|${style}|${expr}`, 512, 512, (g, W, H) => {
     g.clearRect(0, 0, W, H);
     const cx = W / 2;
-    const eyeY = H * 0.52;
-    const dx = style === 'gongsun' ? 82 : 92;
+    const eyeY = H * 0.51;
+    const dx = style === 'gongsun' ? 84 : 92;
     g.lineCap = 'round';
     g.lineJoin = 'round';
 
-    // 腮红
+    // 柔和径向腮红（自然红润，非生硬色块）
     if (style !== 'ji' && style !== 'minion' && style !== 'gongsun') {
-      g.fillStyle = style === 'guo' || style === 'tong' ? 'rgba(240,110,110,0.38)' : 'rgba(230,120,100,0.22)';
+      const alpha = style === 'guo' || style === 'tong' ? 0.38 : 0.2;
       for (const s of [-1, 1]) {
+        const bx = cx + s * 124;
+        const by = eyeY + 62;
+        const bg = g.createRadialGradient(bx, by, 4, bx, by, 48);
+        bg.addColorStop(0, `rgba(236,112,102,${alpha})`);
+        bg.addColorStop(1, 'rgba(236,112,102,0)');
+        g.fillStyle = bg;
         g.beginPath();
-        g.ellipse(cx + s * 125, eyeY + 70, 40, 20, 0, 0, Math.PI * 2);
+        g.ellipse(bx, by, 50, 28, 0, 0, Math.PI * 2);
         g.fill();
       }
     }
 
-    // 眉毛
-    g.strokeStyle = style === 'gongsun' ? '#e8e8e8' : '#1d140e';
-    g.lineWidth = style === 'gongsun' ? 20 : style === 'ji' || style === 'guo' ? 13 : 11;
+    // 姬无命：眼下淡淡暗紫倦影
+    if (style === 'ji') {
+      for (const s of [-1, 1]) {
+        const bx = cx + s * dx;
+        const by = eyeY + 26;
+        const bg = g.createRadialGradient(bx, by, 4, bx, by, 44);
+        bg.addColorStop(0, 'rgba(72,32,96,0.36)');
+        bg.addColorStop(1, 'rgba(72,32,96,0)');
+        g.fillStyle = bg;
+        g.beginPath();
+        g.ellipse(bx, by, 44, 18, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+
+    // 眉毛（按角色性格差异化眉形与粗细）
+    g.strokeStyle = style === 'gongsun' ? '#ecebe4' : '#241812';
+    g.lineWidth = style === 'gongsun' ? 18 : style === 'ji' ? 12 : style === 'guo' || style === 'tong' ? 9 : 11;
     for (const s of [-1, 1]) {
       g.beginPath();
-      const inner = cx + s * 40;
-      const outer = cx + s * 140;
-      let yi = eyeY - 70,
-        yo = eyeY - 78;
+      const inner = cx + s * 38;
+      const outer = cx + s * 142;
+      let yi = eyeY - 68,
+        yo = eyeY - 76;
       if (expr === 'angry' || style === 'ji' || style === 'gongsun') {
-        yi = eyeY - 50;
-        yo = eyeY - 95;
+        yi = eyeY - 48;
+        yo = eyeY - 92;
       }
       if (expr === 'hurt' || expr === 'dizzy') {
-        yi = eyeY - 90;
-        yo = eyeY - 66;
+        yi = eyeY - 88;
+        yo = eyeY - 64;
       }
       if (style === 'lv' && expr === 'normal') {
-        yi = eyeY - 82;
-        yo = eyeY - 70;
+        yi = eyeY - 80;
+        yo = eyeY - 68;
+      }
+      if (style === 'tong' && expr === 'normal') {
+        yi = eyeY - 74;
+        yo = eyeY - 84;
       }
       g.moveTo(inner, yi);
-      g.quadraticCurveTo((inner + outer) / 2, Math.min(yi, yo) - 14, outer, yo);
+      g.quadraticCurveTo((inner + outer) / 2, Math.min(yi, yo) - 16, outer, yo);
       g.stroke();
     }
 
-    // 眼睛
+    // 眼睛（层次渐变虹膜 + 双高光 + 精致眼线）
     const drawEye = (x: number, s: number) => {
       if (expr === 'hurt') {
-        g.strokeStyle = '#1d140e';
+        g.strokeStyle = '#241812';
         g.lineWidth = 10;
         g.beginPath();
-        g.moveTo(x - 30, eyeY - 22);
-        g.lineTo(x + 6 * s, eyeY);
-        g.lineTo(x - 30, eyeY + 22);
+        g.moveTo(x - 28 * s, eyeY - 20);
+        g.lineTo(x + 12 * s, eyeY);
+        g.lineTo(x - 28 * s, eyeY + 20);
         g.stroke();
         return;
       }
       if (expr === 'dizzy') {
-        g.strokeStyle = '#1d140e';
-        g.lineWidth = 7;
+        g.strokeStyle = '#241812';
+        g.lineWidth = 6.5;
         g.beginPath();
         for (let a = 0; a < Math.PI * 5; a += 0.2) {
-          const r = 4 + a * 2.4;
+          const r = 4 + a * 2.2;
           g.lineTo(x + Math.cos(a) * r, eyeY + Math.sin(a) * r);
         }
         g.stroke();
         return;
       }
       if (expr === 'happy') {
-        g.strokeStyle = '#1d140e';
+        g.strokeStyle = '#241812';
         g.lineWidth = 10;
         g.beginPath();
-        g.arc(x, eyeY + 10, 30, Math.PI * 1.1, Math.PI * 1.9);
+        g.arc(x, eyeY + 12, 30, Math.PI * 1.12, Math.PI * 1.88);
         g.stroke();
         return;
       }
       let rw = 34,
-        rh = 40;
+        rh = 38;
       if (style === 'bai') {
-        rw = 32;
-        rh = 34;
-      } // 机灵小眼
-      if (style === 'ji' || style === 'minion') {
+        rw = 33;
+        rh = 32; // 机灵凤眼
+      } else if (style === 'ji' || style === 'minion') {
         rw = 36;
+        rh = 20;
+      } else if (style === 'gongsun') {
+        rw = 30;
         rh = 18;
+      } else if (style === 'tong') {
+        rw = 35;
+        rh = 38;
+      } else if (style === 'guo') {
+        rw = 35;
+        rh = 42;
       }
-      if (style === 'gongsun') {
-        rw = 28;
-        rh = 16;
-      }
-      if (style === 'tong' || style === 'guo') {
-        rw = 34;
-        rh = 44;
-      }
-      if (expr === 'angry') rh *= 0.75;
-      // 眼白
-      g.fillStyle = '#fffaf2';
+      if (expr === 'angry') rh *= 0.78;
+
+      // 眼白（上缘略带柔和眼睑投影）
+      const scl = g.createLinearGradient(x, eyeY - rh, x, eyeY + rh);
+      scl.addColorStop(0, '#e5d9cc');
+      scl.addColorStop(0.28, '#fffcf6');
+      scl.addColorStop(1, '#fffaf2');
+      g.fillStyle = scl;
       g.beginPath();
       g.ellipse(x, eyeY, rw, rh, 0, 0, Math.PI * 2);
       g.fill();
+
+      // 渐变虹膜
+      const topCol = style === 'ji' ? '#3d1952' : style === 'gongsun' ? '#4a120d' : '#1b110a';
+      const botCol = style === 'ji' ? '#9a58c4' : style === 'gongsun' ? '#9a3624' : style === 'guo' || style === 'tong' ? '#6c4228' : '#4e3320';
+      const ir = g.createLinearGradient(x, eyeY - rh * 0.8, x, eyeY + rh * 0.85);
+      ir.addColorStop(0, topCol);
+      ir.addColorStop(0.65, topCol);
+      ir.addColorStop(1, botCol);
+      g.fillStyle = ir;
+      g.beginPath();
+      g.ellipse(x + s * 2, eyeY + 2, rw * 0.64, rh * 0.84, 0, 0, Math.PI * 2);
+      g.fill();
+
       // 瞳孔
-      const irisCol = style === 'ji' ? '#5b2a6e' : style === 'gongsun' ? '#5a1a14' : '#2b1a10';
-      g.fillStyle = irisCol;
+      g.fillStyle = '#0c0705';
       g.beginPath();
-      g.ellipse(x + s * 2, eyeY + 3, rw * 0.62, rh * 0.82, 0, 0, Math.PI * 2);
+      g.ellipse(x + s * 2, eyeY + 4, rw * 0.3, rh * 0.44, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = '#0d0805';
+
+      // 主高光 + 次高光
+      g.fillStyle = 'rgba(255,255,255,0.96)';
       g.beginPath();
-      g.ellipse(x + s * 2, eyeY + 5, rw * 0.32, rh * 0.45, 0, 0, Math.PI * 2);
+      g.arc(x - 9 + s * 2, eyeY - rh * 0.34, Math.max(5.5, rw * 0.22), 0, Math.PI * 2);
       g.fill();
-      // 高光
-      g.fillStyle = '#ffffff';
+      g.fillStyle = 'rgba(255,244,225,0.75)';
       g.beginPath();
-      g.arc(x - 9 + s * 2, eyeY - rh * 0.35, Math.max(5, rw * 0.22), 0, Math.PI * 2);
+      g.arc(x + 10 + s * 2, eyeY + rh * 0.32, Math.max(3, rw * 0.11), 0, Math.PI * 2);
       g.fill();
-      // 上眼线
-      g.strokeStyle = '#120b07';
-      g.lineWidth = style === 'tong' || style === 'guo' ? 11 : 9;
+
+      // 上睫毛与眼线
+      g.strokeStyle = '#18100c';
+      g.lineWidth = style === 'tong' || style === 'guo' ? 11 : 8.5;
       g.beginPath();
-      g.ellipse(x, eyeY, rw + 2, rh + 2, 0, Math.PI * 1.05, Math.PI * 1.95);
+      g.ellipse(x, eyeY, rw + 2, rh + 2, 0, Math.PI * 1.06, Math.PI * 1.94);
+      g.stroke();
+      // 柔和下眼睑线
+      g.strokeStyle = 'rgba(40,22,14,0.35)';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.ellipse(x, eyeY + 1, rw, rh, 0, Math.PI * 0.18, Math.PI * 0.82);
       g.stroke();
       if (style === 'tong' || style === 'guo') {
+        g.strokeStyle = '#18100c';
+        g.lineWidth = 6.5;
         g.beginPath();
-        g.moveTo(x + s * (rw - 2), eyeY - rh * 0.6);
-        g.lineTo(x + s * (rw + 16), eyeY - rh * 0.95);
+        g.moveTo(x + s * (rw - 2), eyeY - rh * 0.45);
+        g.lineTo(x + s * (rw + 15), eyeY - rh * 0.78);
         g.stroke();
       }
     };
     drawEye(cx - dx, -1);
     drawEye(cx + dx, 1);
 
-    // 鼻子
-    g.strokeStyle = 'rgba(120,70,50,0.6)';
-    g.lineWidth = 6;
+    // 柔和鼻影（小巧含蓄，不生硬）
+    g.fillStyle = 'rgba(135,82,58,0.32)';
     g.beginPath();
-    g.moveTo(cx + 4, eyeY + 50);
-    g.lineTo(cx - 6, eyeY + 70);
-    g.stroke();
+    g.ellipse(cx - 2, eyeY + 58, 7, 11, 0.25, 0, Math.PI * 2);
+    g.fill();
 
-    // 嘴
-    const my = eyeY + 118;
-    g.strokeStyle = '#4a1a12';
-    g.fillStyle = '#8c2a22';
-    g.lineWidth = 8;
+    // 嘴（区分性别、表情与性格）
+    const my = eyeY + 114;
+    g.strokeStyle = style === 'tong' || style === 'guo' ? '#9e2a28' : '#5a241b';
+    g.fillStyle = style === 'tong' ? '#b82e2c' : '#963028';
+    g.lineWidth = 7;
     g.beginPath();
     if (style === 'gongsun') {
-      // 胡须遮挡嘴部，只画一条
-      g.moveTo(cx - 26, my);
-      g.lineTo(cx + 26, my);
+      g.moveTo(cx - 24, my);
+      g.lineTo(cx + 24, my);
       g.stroke();
     } else if (expr === 'angry') {
-      g.ellipse(cx, my + 4, 34, 20, 0, 0, Math.PI * 2);
+      g.ellipse(cx, my + 2, 32, 18, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = '#fff';
-      g.fillRect(cx - 26, my - 10, 52, 8);
+      g.fillStyle = '#fff9f0';
+      g.fillRect(cx - 24, my - 10, 48, 7);
     } else if (expr === 'hurt' || expr === 'dizzy') {
-      g.ellipse(cx, my + 6, 18, 24, 0, 0, Math.PI * 2);
+      g.ellipse(cx, my + 4, 15, 20, 0, 0, Math.PI * 2);
       g.fill();
-    } else if (expr === 'happy' || style === 'bai' || style === 'tong') {
-      g.moveTo(cx - 38, my - 6);
-      g.quadraticCurveTo(cx, my + 34, cx + 38, my - 6);
-      g.closePath();
+    } else if (style === 'tong') {
+      // 佟湘玉樱桃红唇微翘
+      g.moveTo(cx - 24, my);
+      g.quadraticCurveTo(cx - 10, my - 12, cx, my - 5);
+      g.quadraticCurveTo(cx + 10, my - 12, cx + 24, my);
+      g.quadraticCurveTo(cx, my + 18, cx - 24, my);
       g.fill();
+    } else if (expr === 'happy' || style === 'bai') {
+      g.moveTo(cx - 34, my - 5);
+      g.quadraticCurveTo(cx, my + 24, cx + 36, my - 8);
+      g.stroke();
       if (style === 'bai') {
-        // 白展堂招牌坏笑：嘴角一边上挑
         g.beginPath();
-        g.moveTo(cx + 38, my - 6);
-        g.lineTo(cx + 50, my - 18);
+        g.moveTo(cx + 36, my - 8);
+        g.lineTo(cx + 46, my - 18);
         g.stroke();
       }
     } else if (style === 'ji' || style === 'minion') {
-      g.moveTo(cx - 30, my + 6);
-      g.quadraticCurveTo(cx, my - 6, cx + 30, my + 6);
+      g.moveTo(cx - 28, my + 6);
+      g.quadraticCurveTo(cx, my - 5, cx + 28, my + 4);
       g.stroke();
     } else {
-      g.moveTo(cx - 26, my);
-      g.quadraticCurveTo(cx, my + 16, cx + 26, my);
+      g.moveTo(cx - 24, my - 2);
+      g.quadraticCurveTo(cx, my + 14, cx + 24, my - 2);
       g.stroke();
     }
 
-    // 喽啰蒙面巾
+    // 喽啰蒙面巾（带布纹）
     if (style === 'minion') {
-      g.fillStyle = '#16141a';
+      g.fillStyle = '#17151b';
       g.beginPath();
-      g.moveTo(0, eyeY + 40);
-      g.quadraticCurveTo(cx, eyeY + 20, W, eyeY + 40);
+      g.moveTo(0, eyeY + 38);
+      g.quadraticCurveTo(cx, eyeY + 18, W, eyeY + 38);
       g.lineTo(W, H);
       g.lineTo(0, H);
       g.fill();
-    }
-    // 姬无命：眼下暗紫阴影
-    if (style === 'ji') {
-      g.fillStyle = 'rgba(80,30,100,0.35)';
-      for (const s of [-1, 1]) {
-        g.beginPath();
-        g.ellipse(cx + s * dx, eyeY + 30, 40, 12, 0, 0, Math.PI * 2);
-        g.fill();
-      }
+      g.strokeStyle = 'rgba(255,255,255,0.08)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(0, eyeY + 46);
+      g.quadraticCurveTo(cx, eyeY + 26, W, eyeY + 46);
+      g.stroke();
     }
   });
 }

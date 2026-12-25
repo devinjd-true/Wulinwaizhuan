@@ -388,6 +388,63 @@ function Bollard({ m, pos }: { m: Mats; pos: V3 }) {
   );
 }
 
+/** 远景七侠镇街巷建筑群 + 关中暮色远山剪影（从大堂正门望出不再空洞） */
+function DistantSkyline({ m }: { m: Mats }) {
+  const mtFar = useMemo(() => flat('#8d7268', { rough: 1 }), []);
+  const mtMid = useMemo(() => flat('#735a52', { rough: 1 }), []);
+  const townWall = useMemo(() => flat('#d2c2aa', { rough: 0.95 }), []);
+  const townWood = useMemo(() => flat('#4a372a', { rough: 0.9 }), []);
+  const ridgeMat = useMemo(() => flat('#4d555c', { rough: 0.9 }), []);
+  return (
+    <group>
+      {/* 正对同福客栈大门的小巷石牌坊与灯笼 */}
+      <group position={[29.2, 0, -0.5]}>
+        {[-2.2, 2.2].map((z) => (
+          <group key={z}>
+            <Deco pos={[0, 2.1, z]} size={[0.36, 4.2, 0.36]} mat={m.woodRed} />
+            <Deco pos={[0, 0.2, z]} size={[0.56, 0.4, 0.56]} mat={m.stoneBase} />
+          </group>
+        ))}
+        <Deco pos={[0, 4.15, 0]} size={[0.34, 0.32, 5.2]} mat={townWood} />
+        <Deco pos={[0, 4.7, 0]} size={[0.26, 0.22, 4.8]} mat={townWood} />
+        <GableRoof pos={[0, 4.85, 0]} w={1.35} d={5.6} rise={0.7} axis="z" overhang={0.25} />
+        <Sign pos={[-0.2, 4.42, 0]} rot={[0, -Math.PI / 2, 0]} w={2.0} h={0.62} map={plaqueTex('七侠东市', { w: 420, h: 140 })} />
+        <Lantern pos={[-0.35, 3.9, -1.55]} rope={0.25} scale={0.9} label="酒" />
+        <Lantern pos={[-0.35, 3.9, 1.55]} rope={0.25} scale={0.9} label="福" />
+      </group>
+
+      {/* 对街纵深二层民居与错落青瓦屋脊（x = 36 ~ 46） */}
+      {[
+        { x: 37.5, z: -0.5, w: 6.5, d: 11, h: 6.6, rise: 1.8 },
+        { x: 40.5, z: -13.5, w: 7, d: 12, h: 7.4, rise: 2.0 },
+        { x: 41.0, z: 12.5, w: 7, d: 13, h: 7.8, rise: 2.2 },
+        { x: 45.5, z: -4.5, w: 8, d: 16, h: 8.8, rise: 2.4 },
+      ].map((b, i) => (
+        <group key={i} position={[b.x, 0, b.z]}>
+          <Deco pos={[0, b.h / 2, 0]} size={[b.w, b.h, b.d]} mat={townWall} />
+          <Deco pos={[-b.w / 2 - 0.04, b.h * 0.72, 0]} size={[0.1, 0.22, b.d]} mat={townWood} />
+          <GableRoof pos={[0, b.h, 0]} w={b.w} d={b.d} rise={b.rise} axis="z" overhang={0.5} />
+          <Deco pos={[0, b.h + b.rise + 0.14, 0]} size={[0.35, 0.28, b.d + 0.8]} mat={ridgeMat} />
+        </group>
+      ))}
+
+      {/* 关中黄昏远山剪影（舒缓连绵的远山丘陵，融入金色晚霞雾效） */}
+      {[
+        { pos: [82, -2, -20] as V3, sx: 26, sy: 16, sz: 44, mat: mtMid },
+        { pos: [88, -2, 10] as V3, sx: 30, sy: 20, sz: 52, mat: mtFar },
+        { pos: [80, -2, 38] as V3, sx: 24, sy: 14, sz: 40, mat: mtMid },
+        { pos: [38, -2, -78] as V3, sx: 48, sy: 16, sz: 24, mat: mtFar },
+        { pos: [-18, -2, -82] as V3, sx: 42, sy: 14, sz: 22, mat: mtMid },
+        { pos: [42, -2, 78] as V3, sx: 46, sy: 15, sz: 24, mat: mtFar },
+      ].map((mt, i) => (
+        <mesh key={i} position={mt.pos} material={mt.mat} scale={[mt.sx, mt.sy, mt.sz]}>
+          <sphereGeometry args={[1, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 // ---------------- 主组件 ----------------
 export function Outdoors() {
   const m = useInnMats();
@@ -430,8 +487,6 @@ export function Outdoors() {
         <Shopfront m={m} z0={-14} z1={-3} name="白马书院" couplet={['书山有路勤为径', '学海无涯苦作舟']} lanterns={2} />
         <Shopfront m={m} z0={-22} z1={-15} name="钱掌柜杂货" lanterns={1} />
         <Shopfront m={m} z0={15} z1={22} name="济世堂" lanterns={1} />
-        <Block pos={[29.6, 2.5, -3.5 + 0.75]} size={[2, 5, 1.5]} mat={m.plasterLow} cam />
-        <Block pos={[29.6, 2.5, 1.25]} size={[2, 5, 1.5]} mat={m.plasterLow} cam />
 
         {/* 街景：拴马石、推车 */}
         {[-9.5, -5, 5, 9.5].map((z) => (
@@ -455,6 +510,7 @@ export function Outdoors() {
       </RigidBody>
 
       {/* 纯装饰 */}
+      <DistantSkyline m={m} />
       <Archway m={m} z={-20.6} />
       <Well m={m} />
       <Mill m={m} />

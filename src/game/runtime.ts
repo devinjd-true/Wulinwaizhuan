@@ -180,6 +180,7 @@ export const R = {
   shake: 0,
   slowmo: 0,
   paused: true,
+  userPaused: false,
   tabHidden: false,
   /** 切回标签页后的短暂保护期（秒），屏蔽首帧物理速度突变 */
   resumeGuard: 0,
@@ -313,9 +314,12 @@ export function hitstop(sec = 0.04) {
   R.hitstop = Math.max(R.hitstop, sec);
 }
 
-/** 模拟用 dt：后台隐藏或顿帧时为 0，慢动作时缩放 */
+/** 模拟是否处于冻结状态（后台切标签页或玩家主动暂停） */
+export const isPaused = () => R.tabHidden || R.userPaused;
+
+/** 模拟用 dt：暂停或顿帧时为 0，慢动作时缩放 */
 export function simDt(raw: number) {
-  if (R.tabHidden || R.hitstop > 0) return 0;
+  if (isPaused() || R.hitstop > 0) return 0;
   return Math.min(raw, 0.05) * (R.slowmo > 0 ? 0.35 : 1);
 }
 

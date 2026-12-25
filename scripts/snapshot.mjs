@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 
 const PORT = 4173;
 const URL = `http://localhost:${PORT}/`;
-const shots = process.argv.slice(2).length ? process.argv.slice(2) : ['hall', 'facade', 'roof', 'heroes', 'yard', 'play'];
+const shots = process.argv.slice(2).length ? process.argv.slice(2) : ['closeup', 'bosses', 'hall', 'pause', 'facade', 'roof'];
 mkdirSync('.tmp-shots', { recursive: true });
 
 async function up() {
@@ -61,8 +61,9 @@ for (const s of shots) {
     await page.screenshot({ path: `.tmp-shots/play_iso.png` });
   } else {
     await page.goto(`${URL}?shot=${s}`, { waitUntil: 'load' });
-    await sleep(s === 'roof' ? 6000 : 5000);
-    await page.screenshot({ path: `.tmp-shots/${s}.png` });
+    await page.waitForFunction(() => Boolean(window.__wulin?.useHud?.getState?.().physicsReady), { timeout: 25000 }).catch(() => {});
+    await sleep(s === 'roof' ? 5000 : 4500);
+    await page.screenshot({ path: `.tmp-shots/${s}.png`, timeout: 90000 });
   }
   console.log(`shot ${s} ok (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   } catch (err) {

@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
-import { R } from './runtime';
+import { R, isPaused } from './runtime';
 import { consume, takeMouse } from './input';
 import { useHud } from './store';
 
@@ -15,9 +15,12 @@ const SENS = 0.0024;
 /** 截图机位 */
 const SHOTS: Record<string, { pos: [number, number, number]; look: [number, number, number]; fov?: number }> = {
   hall: { pos: [9.6, 5.3, 7.4], look: [-4.5, 1.3, -3.2], fov: 62 },
+  pause: { pos: [9.6, 5.3, 7.4], look: [-4.5, 1.3, -3.2], fov: 62 },
   facade: { pos: [25.5, 3.0, 8.5], look: [11, 3.4, -0.6], fov: 55 },
   roof: { pos: [17, 14.5, 17], look: [0, 7.2, -1], fov: 50 },
   heroes: { pos: [19.6, 1.9, 0.2], look: [13.4, 1.15, 0], fov: 46 },
+  closeup: { pos: [17.4, 1.4, 0.55], look: [14.2, 1.0, 0.45], fov: 38 },
+  bosses: { pos: [18.1, 1.65, -2.55], look: [14.2, 1.18, -2.55], fov: 42 },
   yard: { pos: [9.5, 7.5, -21], look: [-1, 1.5, -12], fov: 58 },
 };
 
@@ -29,7 +32,7 @@ export function CameraRig() {
   const ray = useRef<InstanceType<typeof rapier.Ray> | null>(null);
 
   useFrame((_, raw) => {
-    if (R.tabHidden) {
+    if (isPaused() && !R.debugShot) {
       takeMouse();
       return;
     }

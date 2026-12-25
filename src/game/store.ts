@@ -50,6 +50,12 @@ interface HudState {
   physicsReady: boolean;
   /** 浏览器标签页是否处于后台隐藏状态 */
   tabHidden: boolean;
+  /** 玩家主动暂停（P / Esc / 暂停按钮） */
+  paused: boolean;
+  /** 是否开启实时阴影 */
+  shadows: boolean;
+  /** 是否开启高画质（Bloom/Vignette/抗锯齿后期） */
+  highQuality: boolean;
   /** 每次重开 +1，用于重新挂载家具 / 敌人 */
   run: number;
   set: (p: Partial<HudState>) => void;
@@ -81,6 +87,9 @@ export const useHud = create<HudState>((set, get) => ({
   banner: null,
   physicsReady: false,
   tabHidden: false,
+  paused: false,
+  shadows: true,
+  highQuality: true,
   run: 0,
   set: (p) => set(p),
   say: (who, text) => {

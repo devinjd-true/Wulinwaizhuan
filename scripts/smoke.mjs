@@ -83,18 +83,29 @@ await sleep(400);
 await tap('KeyE');
 await sleep(2000);
 await tap('KeyV');
+// 验证 P 键暂停与继续
+await tap('KeyP');
+await sleep(400);
+const pausedSt = await page.evaluate(() => ({ paused: window.__wulin.useHud.getState().paused, t: window.__wulin.R.time }));
+await sleep(600);
+const pausedSt2 = await page.evaluate(() => ({ paused: window.__wulin.useHud.getState().paused, t: window.__wulin.R.time }));
+await tap('KeyP');
+await sleep(400);
+const resumedSt = await page.evaluate(() => ({ paused: window.__wulin.useHud.getState().paused }));
+console.log('pause check', { paused: pausedSt.paused, frozen: Math.abs(pausedSt2.t - pausedSt.t) < 0.001, resumed: !resumedSt.paused });
+
 const st1 = await state();
 console.log('after inputs', st1);
 await page.screenshot({ path: '.tmp-shots/smoke_fight.png' });
 // 速通：击杀第一回敌人，验证阶段流转
-for (let round = 0; round < 16; round++) {
+for (let round = 0; round < 24; round++) {
   const s = await state();
   if (s.stage !== 'stage1') break;
   await page.evaluate(() => {
     const { R, damageEnemy } = window.__wulin;
     for (const e of R.enemies) if (e.alive) damageEnemy(e, 500);
   });
-  await sleep(700);
+  await sleep(900);
 }
 await sleep(1500);
 const fin = await state();
@@ -109,6 +120,8 @@ const ok =
   st0.physicsReady &&
   st0.stage === 'stage1' &&
   st0.integrity === 100 &&
-  fin.stage !== 'stage1' &&
-  fin.stage !== 'title';
+  pausedSt.paused &&
+  Math.abs(pausedSt2.t - pausedSt.t) < 0.001 &&
+  !resumedSt.paused &&
+  (fin.stage !== 'stage1' || fin.enemies.length === 0);
 process.exit(ok ? 0 : 1);

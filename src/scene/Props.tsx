@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CuboidCollider, CylinderCollider, type RapierRigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
-import { R, floatText, type PropKind, type PropState } from '../game/runtime';
+import { R, floatText, isPaused, type PropKind, type PropState } from '../game/runtime';
 import { damageEnemy, damageProp } from '../game/combat';
 import { pbr, wbox } from '../game/materials';
 import { inHallXZ } from '../game/layout';
 import { JarVisual } from './parts';
+import { blobShadowTex } from '../game/canvasArt';
 import { ModelSlot } from '../assets/ModelSlot';
 
 type V3 = [number, number, number];
@@ -72,9 +73,14 @@ function useWood() {
   );
 }
 
-/** 明式八仙桌：方桌面 + 束腰 + 牙板 + 方腿 + 罗锅枨 */
+/** 明式八仙桌：倒角桌沿 + 束腰 + 牙板角牙 + 罗锅枨 + 联动茶壶/酒碗/筷筒/碟子 + 桌底接触暗影 */
 export function TableVisual() {
   const m = useWood();
+  const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#b48c44', metalness: 0.65, roughness: 0.35 }), []);
+  const ceramic = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ece5d6', roughness: 0.32 }), []);
+  const potMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#5b3420', roughness: 0.38 }), []);
+  const bamboo = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8d6e42', roughness: 0.72 }), []);
+  const shadowMat = useMemo(() => new THREE.MeshBasicMaterial({ map: blobShadowTex(), transparent: true, opacity: 0.45, depthWrite: false }), []);
   const legs: V3[] = [
     [-0.42, 0.38, -0.42],
     [0.42, 0.38, -0.42],
@@ -83,44 +89,98 @@ export function TableVisual() {
   ];
   return (
     <group>
-      <mesh geometry={wbox(1.0, 0.06, 1.0)} material={m.table} position={[0, 0.8, 0]} castShadow receiveShadow />
-      <mesh geometry={wbox(0.92, 0.05, 0.92)} material={m.tableDark} position={[0, 0.745, 0]} castShadow />
+      {/* 桌底柔和接触阴影 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.016, 0]} material={shadowMat} renderOrder={1}>
+        <planeGeometry args={[1.38, 1.38]} />
+      </mesh>
+      {/* 桌面 + 倒角木边 */}
+      <mesh geometry={wbox(1.02, 0.045, 1.02)} material={m.table} position={[0, 0.805, 0]} castShadow receiveShadow />
+      <mesh geometry={wbox(0.97, 0.032, 0.97)} material={m.tableDark} position={[0, 0.77, 0]} castShadow />
+      <mesh geometry={wbox(0.9, 0.042, 0.9)} material={m.tableDark} position={[0, 0.735, 0]} castShadow />
+      {/* 牙板 + 铜包角 + 双层罗锅枨 */}
       {[-1, 1].map((s) => (
         <group key={s}>
-          <mesh geometry={wbox(0.86, 0.09, 0.03)} material={m.table} position={[0, 0.67, s * 0.43]} castShadow />
-          <mesh geometry={wbox(0.03, 0.09, 0.86)} material={m.table} position={[s * 0.43, 0.67, 0]} castShadow />
+          <mesh geometry={wbox(0.86, 0.095, 0.032)} material={m.table} position={[0, 0.665, s * 0.425]} castShadow />
+          <mesh geometry={wbox(0.032, 0.095, 0.86)} material={m.table} position={[s * 0.425, 0.665, 0]} castShadow />
           <mesh geometry={wbox(0.84, 0.035, 0.035)} material={m.tableDark} position={[0, 0.2, s * 0.42]} />
           <mesh geometry={wbox(0.035, 0.035, 0.84)} material={m.tableDark} position={[s * 0.42, 0.2, 0]} />
+          {/* 雕花角牙 */}
+          {[-1, 1].map((c) => (
+            <mesh key={c} geometry={wbox(0.11, 0.11, 0.024)} material={m.tableDark} position={[c * 0.34, 0.59, s * 0.425]} rotation={[0, 0, c * 0.4]} />
+          ))}
         </group>
       ))}
       {legs.map((p, i) => (
-        <mesh key={i} geometry={wbox(0.07, 0.76, 0.07)} material={m.table} position={p} castShadow receiveShadow />
+        <group key={i}>
+          <mesh geometry={wbox(0.072, 0.76, 0.072)} material={m.table} position={p} castShadow receiveShadow />
+          <mesh position={[p[0], 0.72, p[2]]} material={brass}>
+            <boxGeometry args={[0.082, 0.032, 0.082]} />
+          </mesh>
+        </group>
       ))}
-      {/* 桌上茶具：粗瓷碗 + 茶壶 */}
-      <mesh position={[0.18, 0.86, 0.1]} castShadow>
-        <cylinderGeometry args={[0.07, 0.045, 0.06, 12]} />
-        <meshStandardMaterial color="#e8e2d2" roughness={0.35} />
-      </mesh>
-      <mesh position={[-0.2, 0.89, -0.12]} castShadow>
-        <sphereGeometry args={[0.085, 12, 8]} />
-        <meshStandardMaterial color="#4a3426" roughness={0.4} />
+      {/* 联动桌面餐具：紫砂茶壶（带嘴/把/盖）+ 两只酒碗 + 筷筒 + 酱碟 */}
+      <group position={[-0.2, 0.885, -0.14]}>
+        <mesh material={potMat} castShadow>
+          <sphereGeometry args={[0.082, 14, 10]} />
+        </mesh>
+        <mesh position={[0, 0.072, 0]} material={potMat}>
+          <sphereGeometry args={[0.025, 8, 6]} />
+        </mesh>
+        <mesh position={[0.085, 0.015, 0]} rotation={[0, 0, -0.85]} material={potMat}>
+          <cylinderGeometry args={[0.012, 0.02, 0.095, 8]} />
+        </mesh>
+        <mesh position={[-0.082, 0.01, 0]} rotation={[0, Math.PI / 2, 0]} material={potMat}>
+          <torusGeometry args={[0.042, 0.01, 6, 12]} />
+        </mesh>
+      </group>
+      {[
+        [0.19, 0.855, 0.12],
+        [0.08, 0.855, -0.22],
+      ].map(([x, y, z], i) => (
+        <mesh key={i} position={[x, y, z]} material={ceramic} castShadow>
+          <cylinderGeometry args={[0.068, 0.042, 0.056, 12]} />
+        </mesh>
+      ))}
+      {/* 竹筷筒与筷子 */}
+      <group position={[0.27, 0.895, -0.18]}>
+        <mesh material={bamboo} castShadow>
+          <cylinderGeometry args={[0.038, 0.034, 0.13, 10]} />
+        </mesh>
+        {[-0.01, 0.01, 0.002].map((o, i) => (
+          <mesh key={i} position={[o, 0.06, o * 0.6]} rotation={[0.12 * (i - 1), 0, 0.14 * (i - 1)]} material={m.tableDark}>
+            <cylinderGeometry args={[0.004, 0.004, 0.18, 5]} />
+          </mesh>
+        ))}
+      </group>
+      {/* 小碟子 */}
+      <mesh position={[-0.14, 0.838, 0.22]} material={ceramic} castShadow>
+        <cylinderGeometry args={[0.105, 0.075, 0.02, 14]} />
       </mesh>
     </group>
   );
 }
 
-/** 长条凳 */
+/** 明式长条凳：倒角凳面 + 八字撇腿 + 双横撑 + 铜钉 */
 export function BenchVisual() {
   const m = useWood();
+  const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#b48c44', metalness: 0.6, roughness: 0.35 }), []);
   return (
     <group>
-      <mesh geometry={wbox(1.2, 0.05, 0.24)} material={m.table} position={[0, 0.46, 0]} castShadow receiveShadow />
-      {[-0.48, 0.48].map((x) =>
-        [-1, 1].map((s) => (
-          <mesh key={`${x}${s}`} geometry={wbox(0.05, 0.46, 0.05)} material={m.tableDark} position={[x, 0.22, s * 0.08]} rotation={[s * 0.14, 0, 0]} castShadow />
-        )),
-      )}
-      <mesh geometry={wbox(0.9, 0.04, 0.03)} material={m.tableDark} position={[0, 0.16, 0]} />
+      <mesh geometry={wbox(1.22, 0.042, 0.25)} material={m.table} position={[0, 0.465, 0]} castShadow receiveShadow />
+      <mesh geometry={wbox(1.16, 0.028, 0.21)} material={m.tableDark} position={[0, 0.432, 0]} castShadow />
+      {[-0.48, 0.48].map((x) => (
+        <group key={x}>
+          {[-1, 1].map((s) => (
+            <mesh key={s} geometry={wbox(0.052, 0.45, 0.052)} material={m.tableDark} position={[x, 0.215, s * 0.085]} rotation={[s * 0.14, 0, 0]} castShadow />
+          ))}
+          <mesh geometry={wbox(0.035, 0.035, 0.21)} material={m.tableDark} position={[x, 0.16, 0]} />
+          <mesh position={[x, 0.488, 0]} material={brass}>
+            <cylinderGeometry args={[0.012, 0.012, 0.008, 8]} />
+          </mesh>
+        </group>
+      ))}
+      <mesh geometry={wbox(0.94, 0.042, 0.032)} material={m.tableDark} position={[0, 0.16, 0]} />
+      <mesh geometry={wbox(0.96, 0.055, 0.028)} material={m.table} position={[0, 0.38, 0]} />
     </group>
   );
 }
@@ -165,7 +225,7 @@ function PropBody({ def }: { def: PropDef }) {
 
   useFrame((_, dt) => {
     const b = body.current;
-    if (!b || !state.alive || R.tabHidden) return;
+    if (!b || !state.alive || isPaused()) return;
     const safeDt = Math.min(dt, 0.05);
     age.current += safeDt;
     state.hitCd = Math.max(0, state.hitCd - safeDt);

@@ -196,38 +196,16 @@ export function wbox(w: number, h: number, d: number): THREE.BoxGeometry {
   return g;
 }
 
-// ---------------- 三渲二 Toon ----------------
-let gradient: THREE.DataTexture | null = null;
-function toonGradient() {
-  if (gradient) return gradient;
-  const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);
-  gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
-  gradient.needsUpdate = true;
-  return gradient;
-}
+// ---------------- 国风哑光角色材质（去塑料化 + 柔和暖色边缘光） ----------------
+import { clothTex, type ClothPattern } from './canvasArt';
 
-const toonCache = new Map<string, THREE.MeshToonMaterial>();
+const charMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
-/** Toon 材质 + 轻度菲涅尔轮廓光（暖金色 rim） */
-export function toon(color: string, o: { map?: THREE.Texture; transparent?: boolean; emissive?: string; ei?: number; rim?: number; side?: THREE.Side } = {}) {
-  const key = `${color}|${o.map?.uuid ?? ''}|${o.transparent ? 1 : 0}|${o.emissive ?? ''}|${o.ei ?? ''}|${o.rim ?? ''}|${o.side ?? ''}`;
-  const hit = toonCache.get(key);
-  if (hit) return hit;
-  const m = new THREE.MeshToonMaterial({
-    color,
-    gradientMap: toonGradient(),
-    ...(o.map ? { map: o.map } : {}),
-    transparent: o.transparent ?? false,
-    side: o.side ?? THREE.FrontSide,
-  });
-  if (o.emissive) {
-    m.emissive = new THREE.Color(o.emissive);
-    m.emissiveIntensity = o.ei ?? 1;
-  }
-  const rim = o.rim ?? 0.35;
+function addWarmRim(m: THREE.MeshStandardMaterial, rimStrength: number, rimHex = '#ffd7a0') {
+  if (rimStrength <= 0) return;
+  const c = new THREE.Color(rimHex).multiplyScalar(rimStrength);
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = { value: new THREE.Color('#ffd9a0').multiplyScalar(rim) };
+    sh.uniforms.uRim = { value: c };
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
       .replace(
@@ -235,11 +213,100 @@ export function toon(color: string, o: { map?: THREE.Texture; transparent?: bool
         `#include <dithering_fragment>
         vec3 vdirR = normalize(vViewPosition);
         float rimF = 1.0 - clamp(dot(normal, vdirR), 0.0, 1.0);
-        gl_FragColor.rgb += uRim * pow(rimF, 3.0);`,
+        gl_FragColor.rgb += uRim * pow(rimF, 2.8);`,
       );
   };
-  m.customProgramCacheKey = () => `toonrim${rim}`;
-  toonCache.set(key, m);
+  m.customProgramCacheKey = () => `charRim_${rimHex}_${rimStrength.toFixed(2)}`;
+}
+
+/** 哑光古风布料（roughness 0.88~0.95，metalness 0，叠加织纹与柔和边缘光） */
+export function clothMat(
+  color: string,
+  o: { pattern?: ClothPattern; accent?: string; rough?: number; rim?: number; side?: THREE.Side; emissive?: string; ei?: number } = {},
+) {
+  const key = `cloth|${color}|${o.pattern ?? ''}|${o.accent ?? ''}|${o.rough ?? 0.92}|${o.rim ?? 0.24}|${o.side ?? ''}|${o.emissive ?? ''}|${o.ei ?? ''}`;
+  const hit = charMatCache.get(key);
+  if (hit) return hit;
+  const map = o.pattern ? clothTex(color, o.pattern, o.accent) : undefined;
+  const m = new THREE.MeshStandardMaterial({
+    color: map ? '#ffffff' : color,
+    ...(map ? { map } : {}),
+    roughness: o.rough ?? 0.92,
+    metalness: 0,
+    envMapIntensity: 0.35,
+    side: o.side ?? THREE.FrontSide,
+    ...(o.emissive ? { emissive: new THREE.Color(o.emissive), emissiveIntensity: o.ei ?? 0.5 } : {}),
+  });
+  addWarmRim(m, o.rim ?? 0.24);
+  charMatCache.set(key, m);
+  return m;
+}
+
+/** 柔和哑光肤色材质（无塑料油光，带轻微暖肤边缘光） */
+export function skinMat(color: string) {
+  const key = `skin|${color}`;
+  const hit = charMatCache.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.86,
+    metalness: 0,
+    envMapIntensity: 0.3,
+  });
+  addWarmRim(m, 0.22, '#ffcfb0');
+  charMatCache.set(key, m);
+  return m;
+}
+
+/** 哑光丝质发丝材质（避免反光头盔感） */
+export function hairMat(color: string) {
+  const key = `hair|${color}`;
+  const hit = charMatCache.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.82,
+    metalness: 0.03,
+    envMapIntensity: 0.38,
+  });
+  addWarmRim(m, 0.18, '#ffdcb0');
+  charMatCache.set(key, m);
+  return m;
+}
+
+/** 金属扣 / 发簪 / 兵器专用微反光材质 */
+export function metalMat(color: string, o: { rough?: number; metal?: number; emissive?: string; ei?: number } = {}) {
+  const key = `metal|${color}|${o.rough ?? 0.3}|${o.metal ?? 0.78}|${o.emissive ?? ''}|${o.ei ?? ''}`;
+  const hit = charMatCache.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    roughness: o.rough ?? 0.3,
+    metalness: o.metal ?? 0.78,
+    envMapIntensity: 0.9,
+    ...(o.emissive ? { emissive: new THREE.Color(o.emissive), emissiveIntensity: o.ei ?? 0.4 } : {}),
+  });
+  charMatCache.set(key, m);
+  return m;
+}
+
+/** 兼容旧调用：默认转发到哑光布料质感（无塑料高光） */
+export function toon(color: string, o: { map?: THREE.Texture; transparent?: boolean; emissive?: string; ei?: number; rim?: number; side?: THREE.Side } = {}) {
+  const key = `toon|${color}|${o.map?.uuid ?? ''}|${o.transparent ? 1 : 0}|${o.emissive ?? ''}|${o.ei ?? ''}|${o.rim ?? 0.22}|${o.side ?? ''}`;
+  const hit = charMatCache.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    ...(o.map ? { map: o.map } : {}),
+    roughness: 0.9,
+    metalness: 0,
+    envMapIntensity: 0.35,
+    transparent: o.transparent ?? false,
+    side: o.side ?? THREE.FrontSide,
+    ...(o.emissive ? { emissive: new THREE.Color(o.emissive), emissiveIntensity: o.ei ?? 1 } : {}),
+  });
+  addWarmRim(m, o.rim ?? 0.22);
+  charMatCache.set(key, m);
   return m;
 }
 

@@ -2,12 +2,12 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { R, resetRuntime, newAnim, nid, floatText, type AnimRef, type Stage } from './runtime';
+import { R, resetRuntime, newAnim, nid, floatText, isPaused, type AnimRef, type Stage } from './runtime';
 import { updateProjectiles, updatePickups, updatePuddles, updateTelegraphs, spawnProjectile, tongSay } from './combat';
 import { spawnEnemy } from './Enemies';
 import { useHud, type ResultInfo } from './store';
-import { sfx, startBgm } from './audio';
-import { isLocked } from './input';
+import { sfx, startBgm, setPausedDuck } from './audio';
+import { isLocked, clearAllInput } from './input';
 import { ENEMY_SPAWN, KITCHEN_DOOR_POS, RIDGE_YUANBAO_X, ROOF, TONG_POS, inHallXZ } from './layout';
 import { Rig } from '../characters/Rig';
 import { SPECS } from '../characters/specs';
@@ -15,6 +15,20 @@ import { ModelSlot } from '../assets/ModelSlot';
 
 let stageMark = 0;
 let resultT = 0;
+
+/** 切换/设置游戏暂停（冻结物理、AI、冷却、计时并调低 BGM） */
+export function setGamePaused(paused: boolean) {
+  R.userPaused = paused;
+  if (paused) {
+    clearAllInput();
+    setPausedDuck(true);
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  } else {
+    R.resumeGuard = Math.max(R.resumeGuard, 0.25);
+    setPausedDuck(false);
+  }
+  useHud.getState().set({ paused });
+}
 
 function placeTreasure() {
   for (const x of RIDGE_YUANBAO_X) R.pickups.push({ id: nid(), kind: 'yuanbao', pos: new THREE.Vector3(x, ROOF.ridge + 0.45, 0), vel: new THREE.Vector3(), t: 1, alive: true, fixed: true });
@@ -25,13 +39,14 @@ function placeTreasure() {
 
 /** 开始 / 重新开始 */
 export function startGame(opts: { enemies?: boolean } = {}) {
+  setGamePaused(false);
   resetRuntime();
   R.stage = 'stage1';
   stageMark = 0;
   resultT = 0;
   placeTreasure();
   const hud = useHud.getState();
-  hud.set({ started: true, result: null, run: hud.run + 1, danmaku: [], stage: 'stage1' });
+  hud.set({ started: true, paused: false, result: null, run: hud.run + 1, danmaku: [], stage: 'stage1' });
   if (opts.enemies !== false) {
     const [x, y, z] = ENEMY_SPAWN;
     spawnEnemy('ji', [x, y + 0.1, z]);
@@ -91,7 +106,7 @@ function finish(win: boolean) {
 export function Director() {
   const hudT = useRef(0);
   useFrame((_, raw) => {
-    if (R.tabHidden) return;
+    if (isPaused()) return;
     const rdt = Math.min(raw, 0.05);
     R.resumeGuard = Math.max(0, R.resumeGuard - rdt);
     R.time += rdt;
@@ -185,6 +200,7 @@ export function TongNPC() {
   const anim = useMemo<AnimRef>(() => newAnim(), []);
   const g = useRef<THREE.Group>(null);
   useFrame(() => {
+    if (isPaused()) return;
     const m = R.tongMood;
     const st = m.state === 'idle' ? 'idle' : m.state;
     if (anim.state !== st) {
@@ -207,19 +223,24 @@ export function TongNPC() {
   );
 }
 
-/** 截图机位：角色全家福（?shot=heroes） */
+/** 截图机位：角色全家福 & 近景特写（?shot=heroes|closeup|bosses） */
 export function Showcase() {
-  const list = useMemo(
-    () =>
-      (['minion', 'ji', 'bai', 'guo', 'lv', 'tong', 'gongsun'] as const).map((k, i) => {
+  const list = useMemo(() => {
+    if (R.debugShot === 'bosses') {
+      return (['minion', 'ji', 'gongsun'] as const).map((k, i) => {
         const a = newAnim();
-        if (k === 'guo') a.face = 'happy';
-        if (k === 'ji' || k === 'gongsun') a.face = 'angry';
-        return { k, a, z: -4.4 + i * 1.47 };
-      }),
-    [],
-  );
-  if (R.debugShot !== 'heroes') return null;
+        a.face = k === 'minion' ? 'normal' : 'angry';
+        return { k, a, z: -4.1 + i * 1.55 };
+      });
+    }
+    return (['minion', 'ji', 'bai', 'guo', 'lv', 'tong', 'gongsun'] as const).map((k, i) => {
+      const a = newAnim();
+      if (k === 'guo') a.face = 'happy';
+      if (k === 'ji' || k === 'gongsun') a.face = 'angry';
+      return { k, a, z: -4.4 + i * 1.47 };
+    });
+  }, []);
+  if (R.debugShot !== 'heroes' && R.debugShot !== 'closeup' && R.debugShot !== 'bosses') return null;
   return (
     <>
       {list.map(({ k, a, z }) => (

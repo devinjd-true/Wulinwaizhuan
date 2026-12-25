@@ -26,9 +26,22 @@ export function unlockAudio() {
   if (c.state === 'suspended') void c.resume();
 }
 
+let pausedDuck = false;
+
+function syncMasterGain() {
+  if (!master || !ctx) return;
+  const target = muted ? 0 : pausedDuck ? 0.14 : 0.55;
+  master.gain.setTargetAtTime(target, ctx.currentTime, 0.06);
+}
+
 export function setMuted(m: boolean) {
   muted = m;
-  if (master) master.gain.value = m ? 0 : 0.55;
+  syncMasterGain();
+}
+
+export function setPausedDuck(p: boolean) {
+  pausedDuck = p;
+  syncMasterGain();
 }
 
 export function setTabSuspended(hidden: boolean) {

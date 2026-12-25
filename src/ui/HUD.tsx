@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useProgress } from '@react-three/drei';
 import { useHud } from '../game/store';
 import { R, heroOrder, type HeroId } from '../game/runtime';
-import { startGame } from '../game/Director';
+import { startGame, setGamePaused } from '../game/Director';
 import { unlockAudio, setMuted } from '../game/audio';
 import { consume } from '../game/input';
 import { portraitDataUrl } from '../game/canvasArt';
@@ -263,19 +263,165 @@ function Hints() {
   const camMode = useHud((s) => s.camMode);
   const locked = useHud((s) => s.locked);
   const muted = useHud((s) => s.muted);
+  const paused = useHud((s) => s.paused);
   return (
     <>
-      <div className="absolute bottom-5 right-4 z-10 select-none text-right text-xs leading-5 text-paper/80">
-        <div>WASD 移动 · Space 跳 · Shift/右键 翻滚</div>
+      <div className="absolute bottom-5 right-4 z-10 select-none text-right text-xs leading-5 text-paper/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+        <div>WASD 移动 · Space 跳 · Shift/右键 翻滚 · P/Esc 暂停</div>
         <div>左键 连招 · E 绝招 · 1/2/3 切人</div>
         <div>
           V 视角：<span className="text-gold">{camMode === 'chase' ? '第三人称追尾' : '斜 45° 俯视'}</span> · M {muted ? '已静音' : '音效开'}
         </div>
       </div>
-      {!locked && (
-        <div className="pointer-events-none absolute bottom-24 left-1/2 z-10 -translate-x-1/2 rounded bg-black/45 px-4 py-1.5 text-sm text-paper/90">点击画面锁定鼠标（Esc 释放）· 也可按住拖拽旋转镜头</div>
+      {!locked && !paused && (
+        <div className="pointer-events-none absolute bottom-24 left-1/2 z-10 -translate-x-1/2 rounded bg-black/45 px-4 py-1.5 text-sm text-paper/90">
+          点击画面锁定鼠标（Esc 释放并暂停）· 也可按住拖拽旋转镜头
+        </div>
       )}
     </>
+  );
+}
+
+/** 右上角古风暂停按钮 */
+function PauseButton() {
+  const paused = useHud((s) => s.paused);
+  const result = useHud((s) => s.result);
+  if (result) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => setGamePaused(!paused)}
+      className="hud-panel pointer-events-auto absolute right-4 top-4 z-20 flex items-center gap-2 border border-gold/50 px-4 py-2 font-kai text-base text-paper transition hover:border-gold hover:bg-[#3a2618]/95 active:scale-95"
+      title="暂停游戏（P / Esc）"
+    >
+      <span className="inline-block h-3 w-3 rounded-[2px] border border-gold/80 bg-cinnabar/85" />
+      <span>{paused ? '继续' : '暂停'}</span>
+      <span className="rounded bg-black/40 px-1.5 py-0.5 font-sans text-[11px] text-gold/90">P</span>
+    </button>
+  );
+}
+
+/** 暂停遮罩：宣纸 + 深木边框，提供继续 / 重开 / 视角 / 画质阴影 / 静音 / 完整操作说明 */
+function PauseMenu() {
+  const paused = useHud((s) => s.paused);
+  const result = useHud((s) => s.result);
+  const camMode = useHud((s) => s.camMode);
+  const shadows = useHud((s) => s.shadows);
+  const highQuality = useHud((s) => s.highQuality);
+  const muted = useHud((s) => s.muted);
+  const set = useHud((s) => s.set);
+
+  if (!paused || result) return null;
+
+  const resume = () => {
+    setGamePaused(false);
+    requestLock();
+  };
+  const restart = () => {
+    startGame();
+    requestLock();
+  };
+  const toggleCam = () => {
+    R.camMode = R.camMode === 'chase' ? 'iso' : 'chase';
+    set({ camMode: R.camMode });
+  };
+  const toggleQuality = () => {
+    const next = !highQuality;
+    set({ highQuality: next, shadows: next });
+  };
+  const toggleShadows = () => set({ shadows: !shadows });
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    set({ muted: next });
+  };
+
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-[#120b07]/70 backdrop-blur-[3px]">
+      <div className="paper-card relative w-[min(640px,92vw)] border-[3px] border-[#4e3422] px-9 py-7 text-ink shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+        <div className="flex items-center justify-between border-b border-ink/20 pb-3">
+          <div>
+            <div className="font-kai text-xs tracking-[0.4em] text-ink/60">同 福 客 栈 · 暂 歇 片 刻</div>
+            <h2 className="mt-1 font-kai text-4xl tracking-[0.2em] text-cinnabar">客栈打烊暂歇</h2>
+          </div>
+          <div className="seal">暂歇</div>
+        </div>
+
+        {/* 主操作按钮 */}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button type="button" onClick={resume} className="btn-red w-full py-2.5 text-xl">
+            继 续 游 戏
+          </button>
+          <button
+            type="button"
+            onClick={restart}
+            className="w-full rounded border-2 border-[#5b3b24] bg-[#3a2618] px-5 py-2.5 font-kai text-xl tracking-widest text-paper shadow transition hover:bg-[#4e3320]"
+          >
+            重 新 开 张
+          </button>
+        </div>
+
+        {/* 快捷开关项 */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
+          <button
+            type="button"
+            onClick={toggleCam}
+            className="flex items-center justify-between rounded border border-ink/20 bg-white/55 px-3.5 py-2 transition hover:bg-white/80"
+          >
+            <span className="font-kai text-base text-ink/90">镜头视角</span>
+            <span className="rounded bg-[#3a2618] px-2 py-0.5 text-xs text-gold">
+              {camMode === 'chase' ? '第三人称追尾' : '斜 45° 俯视'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="flex items-center justify-between rounded border border-ink/20 bg-white/55 px-3.5 py-2 transition hover:bg-white/80"
+          >
+            <span className="font-kai text-base text-ink/90">音效与锣鼓</span>
+            <span className={`rounded px-2 py-0.5 text-xs ${muted ? 'bg-ink/20 text-ink/70' : 'bg-[#2f6b3a] text-paper'}`}>
+              {muted ? '已静音' : '开启中'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleQuality}
+            className="flex items-center justify-between rounded border border-ink/20 bg-white/55 px-3.5 py-2 transition hover:bg-white/80"
+          >
+            <span className="font-kai text-base text-ink/90">渲染画质</span>
+            <span className={`rounded px-2 py-0.5 text-xs ${highQuality ? 'bg-[#8f2a1e] text-paper' : 'bg-ink/20 text-ink/80'}`}>
+              {highQuality ? '精致（后期全开）' : '流畅（省电模式）'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleShadows}
+            className="flex items-center justify-between rounded border border-ink/20 bg-white/55 px-3.5 py-2 transition hover:bg-white/80"
+          >
+            <span className="font-kai text-base text-ink/90">实时柔和阴影</span>
+            <span className={`rounded px-2 py-0.5 text-xs ${shadows ? 'bg-[#2f6b3a] text-paper' : 'bg-ink/20 text-ink/70'}`}>
+              {shadows ? '已开启' : '已关闭'}
+            </span>
+          </button>
+        </div>
+
+        {/* 完整操作说明 */}
+        <div className="mt-4 rounded-md border border-ink/15 bg-[#efe3c8]/70 px-4 py-3 text-xs leading-6 text-ink/85">
+          <div className="mb-1 font-kai text-sm font-bold text-cinnabar">完整键鼠操作</div>
+          <div className="grid grid-cols-2 gap-x-6">
+            <div><span className="font-bold text-ink">W / A / S / D</span>：相对镜头 8 方向移动</div>
+            <div><span className="font-bold text-ink">Space</span>：跳跃（白展堂二段跳）</div>
+            <div><span className="font-bold text-ink">Shift / 右键</span>：翻滚闪避（0.35s 无敌）</div>
+            <div><span className="font-bold text-ink">鼠标左键</span>：三段连招（空中=下劈 AoE）</div>
+            <div><span className="font-bold text-ink">E</span>：招牌绝招（点穴 / 排山倒海 / 子曰）</div>
+            <div><span className="font-bold text-ink">1 / 2 / 3</span>：无缝切人（后台缓慢回血）</div>
+            <div><span className="font-bold text-ink">V</span>：追尾 / 斜 45° 切换 · <span className="font-bold text-ink">M</span>：静音</div>
+            <div><span className="font-bold text-ink">P / Esc</span>：暂停与继续 · 鼠标拖拽转镜头</div>
+          </div>
+        </div>
+        <div className="mt-3 text-center text-xs text-ink/65">按 P / Esc 或点击「继续游戏」返回战局（暂停时物理与计时已完全冻结）</div>
+      </div>
+    </div>
   );
 }
 
@@ -361,13 +507,15 @@ export function HUD() {
   void muted;
   const shot = R.debugShot;
   const showFullLoader = !shot && !load.physicsReady;
+  const isPortraitShot = shot === 'heroes' || shot === 'closeup' || shot === 'bosses';
   return (
     <div className="pointer-events-none absolute inset-0 text-paper">
       <div id="floats" className="absolute inset-0 overflow-hidden" />
-      {(started || shot) && shot !== 'heroes' && (
+      {(started || shot) && !isPortraitShot && (
         <>
           <TopLeft />
           <BossBar />
+          <PauseButton />
           <HeroCards />
           <Combo />
           <Hints />
@@ -377,6 +525,7 @@ export function HUD() {
       <div className="pointer-events-auto">
         {showFullLoader && <LoadingOverlay pct={load.pct} statusText={load.statusText} />}
         {!showFullLoader && !started && !shot && <Title loadingTex={!load.settled} pct={load.pct} statusText={load.statusText} />}
+        <PauseMenu />
         <Result />
       </div>
     </div>

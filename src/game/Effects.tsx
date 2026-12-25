@@ -1,169 +1,296 @@
-/** Effects.tsx —— 粒子（木屑/火花/酒花/金光/尘土）、刀光掌风、地面红圈预警、投射物、铜钱元宝、女儿红酒洼、飘字投影 */
+/** Effects.tsx —— 柔光粒子/木屑/水墨残影流光/飞刀拖尾/大堂微尘/刀光掌风/地面预警/投射物/铜钱元宝/女儿红酒洼/飘字投影 */
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { R, type FxKind, type SlashFx, type Telegraph } from './runtime';
-import { glyphTex, KAI } from './canvasArt';
+import { R, isPaused, type FxKind, type SlashFx, type Telegraph } from './runtime';
+import { glyphTex, softGlowTex, inkTrailTex, KAI } from './canvasArt';
 
 const dummy = new THREE.Object3D();
 const col = new THREE.Color();
 const UP = new THREE.Vector3(0, 0, 1);
 
-// ================= 粒子 =================
-const MAXP = 900;
+// ================= 粒子（木屑实体 + 径向柔光粒子 + 柔雾粒子，禁用硬边小方块） =================
+const MAX_SPL = 240;
+const MAX_GLW = 420;
+const MAX_MST = 240;
+
 const PCOL: Record<FxKind, string[]> = {
   splinter: ['#8a6a48', '#b08a60', '#5a4030', '#d8c6ad'],
-  spark: ['#fff2c0', '#ffd070', '#ffffff'],
-  coinspark: ['#ffe08a', '#fff4c0'],
-  dust: ['#cdbfa3', '#b3a68c', '#ddd2bb'],
-  wine: ['#8a1020', '#b02030', '#d04040'],
-  purple: ['#8040c0', '#c080ff'],
-  crimson: ['#c01010', '#ff4030'],
-  gold: ['#ffd24a', '#fff0a0', '#ffb020'],
+  spark: ['#fff4cc', '#ffd27a', '#ffffff'],
+  coinspark: ['#ffe494', '#fff6cc'],
+  dust: ['#d5c8ad', '#c0b296', '#e2d7c2'],
+  wine: ['#8f1422', '#b82534', '#d44545'],
+  purple: ['#9850e0', '#d094ff', '#7430b8'],
+  crimson: ['#d41e18', '#ff543a', '#a01010'],
+  gold: ['#ffd552', '#fff2aa', '#ffb52a'],
   leaf: ['#7a9a40', '#5f7a3a'],
 };
-const GLOW: Partial<Record<FxKind, number>> = { spark: 3, coinspark: 3, gold: 3.2, purple: 2.2, crimson: 2.4 };
+const GLOW_MUL: Partial<Record<FxKind, number>> = { spark: 2.2, coinspark: 2.1, gold: 2.3, purple: 1.8, crimson: 1.9 };
+
+interface PItem {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  life: number;
+  max: number;
+  size: number;
+  grav: number;
+  drag: number;
+  rot: THREE.Vector3;
+  spin: THREE.Vector3;
+  stretch: number;
+}
+
+const mkPool = (n: number): PItem[] =>
+  Array.from({ length: n }, () => ({
+    p: new THREE.Vector3(),
+    v: new THREE.Vector3(),
+    life: -2,
+    max: 1,
+    size: 0.1,
+    grav: 9,
+    drag: 1,
+    rot: new THREE.Vector3(),
+    spin: new THREE.Vector3(),
+    stretch: 1,
+  }));
 
 function Particles() {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const P = useMemo(
-    () =>
-      Array.from({ length: MAXP }).map(() => ({
-        p: new THREE.Vector3(),
-        v: new THREE.Vector3(),
-        life: 0,
-        max: 1,
-        size: 0.1,
-        grav: 9,
-        drag: 1,
-        rot: new THREE.Vector3(),
-        spin: new THREE.Vector3(),
-        stretch: 1,
-      })),
-    [],
-  );
-  const cursor = useRef(0);
+  const splMesh = useRef<THREE.InstancedMesh>(null);
+  const glwMesh = useRef<THREE.InstancedMesh>(null);
+  const mstMesh = useRef<THREE.InstancedMesh>(null);
+  const camera = useThree((s) => s.camera);
+
+  const splP = useMemo(() => mkPool(MAX_SPL), []);
+  const glwP = useMemo(() => mkPool(MAX_GLW), []);
+  const mstP = useMemo(() => mkPool(MAX_MST), []);
+  const cur = useRef({ spl: 0, glw: 0, mst: 0 });
+
   useEffect(() => {
-    const m = mesh.current!;
-    for (let i = 0; i < MAXP; i++) {
-      dummy.position.set(0, -100, 0);
-      dummy.scale.setScalar(0);
-      dummy.updateMatrix();
-      m.setMatrixAt(i, dummy.matrix);
-      m.setColorAt(i, col.set('#ffffff'));
-    }
+    const init = (m: THREE.InstancedMesh | null, n: number) => {
+      if (!m) return;
+      for (let i = 0; i < n; i++) {
+        dummy.position.set(0, -100, 0);
+        dummy.scale.setScalar(0);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
+        m.setColorAt(i, col.set('#ffffff'));
+      }
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    };
+    init(splMesh.current, MAX_SPL);
+    init(glwMesh.current, MAX_GLW);
+    init(mstMesh.current, MAX_MST);
   }, []);
+
   useFrame((_, raw) => {
-    const m = mesh.current;
-    if (!m || R.tabHidden) return;
+    const sm = splMesh.current;
+    const gm = glwMesh.current;
+    const mm = mstMesh.current;
+    if (!sm || !gm || !mm || isPaused()) return;
     const dt = R.hitstop > 0 ? 0 : Math.min(raw, 0.05);
-    // 消费事件
+
+    // 消费事件并按材质类型分派到对应池
+    let dirtyS = false,
+      dirtyG = false,
+      dirtyM = false;
     while (R.fxQueue.length) {
       const e = R.fxQueue.shift()!;
       const cols = PCOL[e.kind];
+      const bucket = e.kind === 'splinter' || e.kind === 'leaf' ? 'spl' : e.kind === 'dust' || e.kind === 'wine' ? 'mst' : 'glw';
+      const pool = bucket === 'spl' ? splP : bucket === 'mst' ? mstP : glwP;
+      const maxN = bucket === 'spl' ? MAX_SPL : bucket === 'mst' ? MAX_MST : MAX_GLW;
+      const targetMesh = bucket === 'spl' ? sm : bucket === 'mst' ? mm : gm;
+
       for (let k = 0; k < e.n; k++) {
-        const i = cursor.current;
-        cursor.current = (cursor.current + 1) % MAXP;
-        const q = P[i];
-        q.p.copy(e.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4));
+        const i = cur.current[bucket];
+        cur.current[bucket] = (i + 1) % maxN;
+        const q = pool[i];
+        q.p.copy(e.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.36, (Math.random() - 0.5) * 0.36, (Math.random() - 0.5) * 0.36));
         const pw = e.power;
         const a = Math.random() * Math.PI * 2;
-        let up = 2 + Math.random() * 4;
-        let out = (1.5 + Math.random() * 3.5) * pw;
-        q.grav = 12;
-        q.drag = 1.2;
-        q.size = 0.06 + Math.random() * 0.08;
-        q.max = 0.5 + Math.random() * 0.6;
+        let up = 2 + Math.random() * 3.8;
+        let out = (1.4 + Math.random() * 3.2) * pw;
+        q.grav = 10;
+        q.drag = 1.4;
+        q.size = 0.14 + Math.random() * 0.14;
+        q.max = 0.45 + Math.random() * 0.5;
         q.stretch = 1;
+
         switch (e.kind) {
           case 'splinter':
-            q.size = 0.05 + Math.random() * 0.06;
-            q.stretch = 3 + Math.random() * 3;
-            q.max = 1.4 + Math.random() * 0.8;
-            up *= 1.4 * pw;
+            q.size = 0.045 + Math.random() * 0.055;
+            q.stretch = 3.2 + Math.random() * 2.8;
+            q.max = 1.3 + Math.random() * 0.7;
+            up *= 1.35 * pw;
             q.grav = 16;
             break;
           case 'dust':
-            q.size = 0.18 + Math.random() * 0.25;
-            up = 0.6 + Math.random() * 1.2;
-            out *= 0.6;
-            q.grav = -0.4;
-            q.drag = 3;
-            q.max = 0.6 + Math.random() * 0.6;
+            q.size = 0.34 + Math.random() * 0.38;
+            up = 0.45 + Math.random() * 0.9;
+            out *= 0.55;
+            q.grav = -0.35;
+            q.drag = 3.2;
+            q.max = 0.65 + Math.random() * 0.55;
             break;
           case 'wine':
-            q.size = 0.06 + Math.random() * 0.06;
-            up *= 1.2;
-            q.grav = 14;
+            q.size = 0.16 + Math.random() * 0.14;
+            up *= 1.15;
+            q.grav = 13;
+            q.max = 0.55 + Math.random() * 0.35;
             break;
           case 'gold':
           case 'coinspark':
-            up *= 1.3;
-            q.grav = 6;
-            q.max = 0.8 + Math.random() * 0.6;
+            q.size = 0.18 + Math.random() * 0.16;
+            up *= 1.15;
+            q.grav = 4.5;
+            q.max = 0.65 + Math.random() * 0.5;
             break;
           case 'purple':
           case 'crimson':
-            up = 1 + Math.random() * 2;
-            out *= 0.5;
-            q.grav = -2;
-            q.drag = 2;
+            q.size = 0.24 + Math.random() * 0.22;
+            up = 0.8 + Math.random() * 1.4;
+            out *= 0.35;
+            q.grav = -1.2;
+            q.drag = 2.2;
+            q.max = 0.75 + Math.random() * 0.5;
             break;
           case 'spark':
-            q.size = 0.04 + Math.random() * 0.04;
-            q.stretch = 3;
-            up *= 0.8;
-            out *= 1.4;
-            q.max = 0.25 + Math.random() * 0.25;
-            q.grav = 8;
+            q.size = 0.14 + Math.random() * 0.14;
+            q.stretch = 2.2;
+            up *= 0.75;
+            out *= 1.45;
+            q.max = 0.22 + Math.random() * 0.22;
+            q.grav = 6;
             break;
         }
         q.v.set(Math.cos(a) * out, up, Math.sin(a) * out);
         q.life = q.max;
         q.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-        q.spin.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
-        col.set(cols[Math.floor(Math.random() * cols.length)]).multiplyScalar(GLOW[e.kind] ?? 1);
-        m.setColorAt(i, col);
+        q.spin.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
+        col.set(cols[Math.floor(Math.random() * cols.length)]).multiplyScalar(GLOW_MUL[e.kind] ?? 1);
+        targetMesh.setColorAt(i, col);
+        if (bucket === 'spl') dirtyS = true;
+        else if (bucket === 'glw') dirtyG = true;
+        else dirtyM = true;
       }
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
-    for (let i = 0; i < MAXP; i++) {
-      const q = P[i];
-      if (q.life <= 0) {
-        if (q.life > -1) {
-          q.life = -2;
-          dummy.position.set(0, -100, 0);
-          dummy.scale.setScalar(0);
-          dummy.updateMatrix();
-          m.setMatrixAt(i, dummy.matrix);
+    if (dirtyS && sm.instanceColor) sm.instanceColor.needsUpdate = true;
+    if (dirtyG && gm.instanceColor) gm.instanceColor.needsUpdate = true;
+    if (dirtyM && mm.instanceColor) mm.instanceColor.needsUpdate = true;
+
+    const stepPool = (pool: PItem[], m: THREE.InstancedMesh, billboard: boolean, expandOnFade: boolean) => {
+      for (let i = 0; i < pool.length; i++) {
+        const q = pool[i];
+        if (q.life <= 0) {
+          if (q.life > -1) {
+            q.life = -2;
+            dummy.position.set(0, -100, 0);
+            dummy.scale.setScalar(0);
+            dummy.updateMatrix();
+            m.setMatrixAt(i, dummy.matrix);
+          }
+          continue;
         }
-        continue;
+        q.life -= dt;
+        q.v.y -= q.grav * dt;
+        q.v.multiplyScalar(Math.exp(-q.drag * dt));
+        q.p.addScaledVector(q.v, dt);
+        if (q.p.y < 0.02 && q.grav > 0) {
+          q.p.y = 0.02;
+          q.v.y *= -0.28;
+          q.v.x *= 0.5;
+          q.v.z *= 0.5;
+          q.spin.multiplyScalar(0.5);
+        }
+        q.rot.addScaledVector(q.spin, dt);
+        const norm = Math.max(0, q.life / q.max);
+        const fade = Math.min(1, norm / 0.4);
+        dummy.position.copy(q.p);
+        if (billboard) {
+          dummy.quaternion.copy(camera.quaternion);
+          const sc = expandOnFade ? q.size * (0.7 + (1 - norm) * 0.75) * fade : q.size * fade;
+          dummy.scale.set(sc, sc * (q.stretch > 1 ? 1.55 : 1), 1);
+        } else {
+          dummy.rotation.set(q.rot.x, q.rot.y, q.rot.z);
+          dummy.scale.set(q.size * fade, q.size * fade * 0.55, q.size * q.stretch * fade);
+        }
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
       }
-      q.life -= dt;
-      q.v.y -= q.grav * dt;
-      q.v.multiplyScalar(Math.exp(-q.drag * dt));
-      q.p.addScaledVector(q.v, dt);
-      if (q.p.y < 0.02 && q.grav > 0) {
-        q.p.y = 0.02;
-        q.v.y *= -0.3;
-        q.v.x *= 0.5;
-        q.v.z *= 0.5;
-        q.spin.multiplyScalar(0.5);
-      }
-      q.rot.addScaledVector(q.spin, dt);
-      const k = Math.min(1, q.life / (q.max * 0.35));
-      dummy.position.copy(q.p);
-      dummy.rotation.set(q.rot.x, q.rot.y, q.rot.z);
-      dummy.scale.set(q.size * k, q.size * k, q.size * q.stretch * k);
+      m.instanceMatrix.needsUpdate = true;
+    };
+
+    stepPool(splP, sm, false, false);
+    stepPool(glwP, gm, true, false);
+    stepPool(mstP, mm, true, true);
+  });
+
+  const glowTex = useMemo(softGlowTex, []);
+  return (
+    <>
+      {/* 实体木屑 */}
+      <instancedMesh ref={splMesh} args={[undefined, undefined, MAX_SPL]} frustumCulled={false} castShadow={false}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial roughness={0.9} metalness={0} />
+      </instancedMesh>
+      {/* 柔和径向发光粒子（火花 / 金光 / Boss 紫红气焰） */}
+      <instancedMesh ref={glwMesh} args={[undefined, undefined, MAX_GLW]} frustumCulled={false} castShadow={false} renderOrder={6}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial map={glowTex} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </instancedMesh>
+      {/* 柔和雾气粒子（扬尘 / 酒花） */}
+      <instancedMesh ref={mstMesh} args={[undefined, undefined, MAX_MST]} frustumCulled={false} castShadow={false} renderOrder={4}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial map={glowTex} transparent opacity={0.48} depthWrite={false} />
+      </instancedMesh>
+    </>
+  );
+}
+
+/** 大堂缓慢飘浮的暖光微尘（增强烟火气） */
+function HallDust() {
+  const N = 72;
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const camera = useThree((s) => s.camera);
+  const seeds = useMemo(
+    () =>
+      Array.from({ length: N }, () => ({
+        x: (Math.random() - 0.5) * 19,
+        y: 0.9 + Math.random() * 4.2,
+        z: (Math.random() - 0.5) * 14,
+        ph: Math.random() * Math.PI * 2,
+        sp: 0.25 + Math.random() * 0.4,
+        sz: 0.055 + Math.random() * 0.06,
+      })),
+    [],
+  );
+  const tRef = useRef(0);
+  const glowTex = useMemo(softGlowTex, []);
+  useFrame((_, raw) => {
+    const m = mesh.current;
+    if (!m || isPaused()) return;
+    tRef.current += Math.min(raw, 0.05);
+    const t = tRef.current;
+    for (let i = 0; i < N; i++) {
+      const s = seeds[i];
+      dummy.position.set(
+        s.x + Math.sin(t * s.sp + s.ph) * 0.55,
+        s.y + Math.sin(t * s.sp * 0.8 + s.ph * 1.7) * 0.35,
+        s.z + Math.cos(t * s.sp * 0.9 + s.ph) * 0.45,
+      );
+      dummy.quaternion.copy(camera.quaternion);
+      const twinkle = 0.65 + Math.sin(t * 1.8 + s.ph) * 0.35;
+      dummy.scale.setScalar(s.sz * twinkle);
       dummy.updateMatrix();
       m.setMatrixAt(i, dummy.matrix);
     }
     m.instanceMatrix.needsUpdate = true;
   });
   return (
-    <instancedMesh ref={mesh} args={[undefined, undefined, MAXP]} frustumCulled={false} castShadow={false}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshBasicMaterial toneMapped />
+    <instancedMesh ref={mesh} args={[undefined, undefined, N]} frustumCulled={false} renderOrder={5}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial map={glowTex} color="#ffdfa0" transparent opacity={0.42} depthWrite={false} blending={THREE.AdditiveBlending} />
     </instancedMesh>
   );
 }
@@ -238,14 +365,16 @@ const NSL = 48;
 function Slashes() {
   const groups = useRef<(THREE.Group | null)[]>([]);
   const meshes = useRef<(THREE.Mesh | null)[]>([]);
-  const ghosts = useRef<(THREE.Mesh | null)[]>([]);
+  const ghosts = useRef<(THREE.Group | null)[]>([]);
+  const ghostMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const pillars = useRef<(THREE.Mesh | null)[]>([]);
   const rings = useRef<(THREE.Mesh | null)[]>([]);
-  const ghostGeo = useMemo(() => new THREE.CapsuleGeometry(0.3, 0.9, 4, 10), []);
+  const trailGeo = useMemo(() => new THREE.PlaneGeometry(1.55, 0.72), []);
+  const trailMap = useMemo(inkTrailTex, []);
   const pillarGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 5, 24, 1, true), []);
   const planeGeo = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
   useFrame((_, raw) => {
-    if (R.tabHidden) return;
+    if (isPaused()) return;
     const dt = R.hitstop > 0 ? 0 : Math.min(raw, 0.05);
     for (const s of R.slashes) s.t += dt;
     R.slashes = R.slashes.filter((s) => s.t < s.dur);
@@ -263,12 +392,16 @@ function Slashes() {
       g.position.copy(s.pos);
       g.rotation.set(0, s.yaw - Math.PI / 2, 0);
       if (s.kind === 'ghost') {
+        // 翻滚/轻功水墨流光丝带（彻底替代半透明胶囊）
         gh.visible = true;
         g.rotation.set(0, s.yaw, 0);
-        gh.position.set(0, 0.85, 0);
-        const mat = gh.material as THREE.MeshBasicMaterial;
-        mat.color.set(s.color).multiplyScalar(1.2);
-        mat.opacity = 0.45 * (1 - k);
+        gh.position.set(0, 0.72 + k * 0.14, -0.35 - k * 0.45);
+        gh.scale.set(0.85 + k * 0.5, 1.0 - k * 0.25, 0.9 + k * 0.6);
+        const mat = ghostMats.current[i];
+        if (mat) {
+          mat.color.set(s.color).multiplyScalar(1.35);
+          mat.opacity = 0.55 * (1 - k) * (1 - k);
+        }
         continue;
       }
       if (s.kind === 'pillar') {
@@ -334,9 +467,22 @@ function Slashes() {
           <mesh ref={(m) => (meshes.current[i] = m)} visible={false} frustumCulled={false} renderOrder={5}>
             <meshBasicMaterial vertexColors transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
           </mesh>
-          <mesh ref={(m) => (ghosts.current[i] = m)} geometry={ghostGeo} visible={false} renderOrder={4}>
-            <meshBasicMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} />
-          </mesh>
+          <group ref={(g) => (ghosts.current[i] = g)} visible={false}>
+            {/* 十字交叉流光丝带，任意角度都呈自然飘逸水墨残影 */}
+            <mesh geometry={trailGeo} rotation={[0, Math.PI / 2, 0]} renderOrder={4}>
+              <meshBasicMaterial
+                ref={(mat) => (ghostMats.current[i] = mat)}
+                map={trailMap}
+                transparent
+                depthWrite={false}
+                side={THREE.DoubleSide}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+            <mesh geometry={trailGeo} rotation={[Math.PI / 2, 0, Math.PI / 2]} renderOrder={4}>
+              <meshBasicMaterial map={trailMap} color="#dfd6c5" transparent opacity={0.3} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+            </mesh>
+          </group>
           <mesh ref={(m) => (pillars.current[i] = m)} geometry={pillarGeo} visible={false} renderOrder={4}>
             <meshBasicMaterial transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
           </mesh>
@@ -440,16 +586,32 @@ const NPM = 6;
 const NDS = 6;
 function Projectiles() {
   const knives = useRef<THREE.InstancedMesh>(null);
+  const knifeTrails = useRef<THREE.InstancedMesh>(null);
   const glyphs = useRef<(THREE.Sprite | null)[]>([]);
   const glyphCh = useRef<string[]>([]);
   const palms = useRef<(THREE.Group | null)[]>([]);
   const drums = useRef<(THREE.Group | null)[]>([]);
+  const trailMap = useMemo(inkTrailTex, []);
+  const bladeGeo = useMemo(() => {
+    const g = new THREE.ConeGeometry(0.04, 0.42, 4);
+    g.rotateX(Math.PI / 2);
+    g.scale(0.65, 0.35, 1);
+    return g;
+  }, []);
+  const trailGeo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(1.1, 0.22);
+    g.rotateY(Math.PI / 2);
+    g.translate(0, 0, -0.58);
+    return g;
+  }, []);
+
   useFrame(() => {
     let ki = 0,
       gi = 0,
       pi = 0,
       di = 0;
     const kn = knives.current;
+    const kt = knifeTrails.current;
     for (const p of R.projectiles) {
       if (!p.alive) continue;
       if (p.kind === 'knife' && kn && ki < NKN) {
@@ -457,7 +619,9 @@ function Projectiles() {
         dummy.quaternion.setFromUnitVectors(UP, p.vel.clone().normalize());
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
-        kn.setMatrixAt(ki++, dummy.matrix);
+        kn.setMatrixAt(ki, dummy.matrix);
+        kt?.setMatrixAt(ki, dummy.matrix);
+        ki++;
       } else if (p.kind === 'glyph' && gi < NGL) {
         const s = glyphs.current[gi];
         if (s) {
@@ -496,8 +660,10 @@ function Projectiles() {
         dummy.scale.setScalar(0);
         dummy.updateMatrix();
         kn.setMatrixAt(i, dummy.matrix);
+        kt?.setMatrixAt(i, dummy.matrix);
       }
       kn.instanceMatrix.needsUpdate = true;
+      if (kt) kt.instanceMatrix.needsUpdate = true;
     }
     for (let i = gi; i < NGL; i++) if (glyphs.current[i]) glyphs.current[i]!.visible = false;
     for (let i = pi; i < NPM; i++) if (palms.current[i]) palms.current[i]!.visible = false;
@@ -505,9 +671,11 @@ function Projectiles() {
   });
   return (
     <>
-      <instancedMesh ref={knives} args={[undefined, undefined, NKN]} frustumCulled={false}>
-        <boxGeometry args={[0.05, 0.03, 0.5]} />
-        <meshStandardMaterial color="#d8d8e8" metalness={0.9} roughness={0.2} emissive="#8a40d0" emissiveIntensity={1.4} />
+      <instancedMesh ref={knives} args={[bladeGeo, undefined, NKN]} frustumCulled={false}>
+        <meshStandardMaterial color="#d8dce8" metalness={0.85} roughness={0.22} emissive="#7d38c8" emissiveIntensity={1.1} />
+      </instancedMesh>
+      <instancedMesh ref={knifeTrails} args={[trailGeo, undefined, NKN]} frustumCulled={false} renderOrder={5}>
+        <meshBasicMaterial map={trailMap} color="#c584ff" transparent opacity={0.78} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
       </instancedMesh>
       {Array.from({ length: NGL }).map((_, i) => (
         <sprite key={i} ref={(s) => (glyphs.current[i] = s)} visible={false}>
@@ -710,7 +878,7 @@ function FloatProjector() {
   }, []);
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, raw) => {
-    if (R.tabHidden) return;
+    if (isPaused()) return;
     const dt = Math.min(raw, 0.05);
     for (const f of R.floats) f.t += dt;
     R.floats = R.floats.filter((f) => f.t < f.dur);
@@ -752,6 +920,7 @@ export function Effects() {
   return (
     <>
       <Particles />
+      <HallDust />
       <Slashes />
       <Telegraphs />
       <Projectiles />

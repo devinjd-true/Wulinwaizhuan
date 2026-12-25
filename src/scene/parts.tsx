@@ -120,53 +120,147 @@ export function Railing({ pos, len, rotY = 0, h = 1.0, mat, collide = true }: { 
   );
 }
 
-// ---------------- 红灯笼 ----------------
-let lanternGeo: THREE.LatheGeometry | null = null;
+// ---------------- 传统中式红灯笼（竹骨凹凸棱 + 红绸暗纹贴图 + 深木盖托 + 金环垂穗 + 柔光晕） ----------------
+import { lanternSilkTex, softGlowTex } from '../game/canvasArt';
+
+let lanternGeo: THREE.BufferGeometry | null = null;
 function getLanternGeo() {
   if (lanternGeo) return lanternGeo;
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 16; i++) {
-    const t = i / 16;
-    const y = (t - 0.5) * 0.62;
-    const r = 0.06 + Math.sin(t * Math.PI) * 0.26;
-    pts.push(new THREE.Vector2(r, y));
+  const segV = 18;
+  const segU = 32; // 16 道竹骨棱（每 2 段一凸一凹）
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    const y = (v - 0.5) * 0.64;
+    const sv = Math.max(0, Math.sin(v * Math.PI));
+    const baseR = 0.085 + Math.pow(sv, 0.78) * 0.235;
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const a = u * Math.PI * 2;
+      // 纵向竹骨微凸棱
+      const flute = 1 + sv * Math.cos(a * 16) * 0.048;
+      const r = baseR * flute;
+      pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+      uv.push(1 - u, 1 - v);
+    }
   }
-  lanternGeo = new THREE.LatheGeometry(pts, 20);
-  return lanternGeo;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * (segU + 1) + iu;
+      const b = a + 1;
+      const c = a + (segU + 1);
+      const d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  lanternGeo = g;
+  return g;
 }
 
-const lanternMat = new THREE.MeshStandardMaterial({ color: '#c8231a', emissive: '#ff3a12', emissiveIntensity: 1.6, roughness: 0.6 });
-const lanternRib = new THREE.MeshStandardMaterial({ color: '#2b1208', roughness: 0.8 });
-const goldMat = new THREE.MeshStandardMaterial({ color: '#d9a640', metalness: 0.6, roughness: 0.35 });
-const tasselMat = new THREE.MeshStandardMaterial({ color: '#d42a1c', roughness: 0.9 });
+const lanternMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function getLanternMat(ch: '福' | '酒') {
+  let m = lanternMatCache.get(ch);
+  if (!m) {
+    const map = lanternSilkTex(ch);
+    m = new THREE.MeshStandardMaterial({
+      map,
+      emissive: new THREE.Color('#ff5420'),
+      emissiveMap: map,
+      emissiveIntensity: 0.95,
+      roughness: 0.78,
+      metalness: 0,
+    });
+    lanternMatCache.set(ch, m);
+  }
+  return m;
+}
 
-export function Lantern({ pos, scale = 1, rope = 0.6, light = false, intensity = 6, sway = true }: { pos: V3; scale?: number; rope?: number; light?: boolean; intensity?: number; sway?: boolean }) {
+const lanternWood = new THREE.MeshStandardMaterial({ color: '#2e190e', roughness: 0.85, metalness: 0.04 });
+const goldMat = new THREE.MeshStandardMaterial({ color: '#dfb04a', metalness: 0.72, roughness: 0.32 });
+const tasselMat = new THREE.MeshStandardMaterial({ color: '#b82018', roughness: 0.92 });
+let haloMat: THREE.SpriteMaterial | null = null;
+function getHaloMat() {
+  if (!haloMat) {
+    haloMat = new THREE.SpriteMaterial({
+      map: softGlowTex(),
+      color: '#ff903a',
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+  }
+  return haloMat;
+}
+
+export function Lantern({
+  pos,
+  scale = 1,
+  rope = 0.6,
+  light = false,
+  intensity = 6,
+  sway = true,
+  label = '福',
+}: {
+  pos: V3;
+  scale?: number;
+  rope?: number;
+  light?: boolean;
+  intensity?: number;
+  sway?: boolean;
+  label?: '福' | '酒';
+}) {
   const ref = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 10, []);
   useFrame(({ clock }) => {
-    if (ref.current && sway) ref.current.rotation.z = Math.sin(clock.elapsedTime * 1.3 + seed) * 0.05;
+    if (ref.current && sway && !R.userPaused && !R.tabHidden) {
+      ref.current.rotation.z = Math.sin(clock.elapsedTime * 1.3 + seed) * 0.045;
+    }
   });
   return (
     <group position={pos} ref={ref} scale={scale}>
-      <mesh position={[0, -rope / 2, 0]} material={lanternRib}>
-        <cylinderGeometry args={[0.01, 0.01, rope, 4]} />
+      {/* 吊绳与铜挂钩 */}
+      <mesh position={[0, -rope / 2, 0]} material={lanternWood}>
+        <cylinderGeometry args={[0.01, 0.01, rope, 6]} />
       </mesh>
-      <group position={[0, -rope - 0.33, 0]}>
-        <mesh geometry={getLanternGeo()} material={lanternMat} />
-        {[-0.3, 0.3].map((y) => (
-          <mesh key={y} position={[0, y, 0]} material={goldMat}>
-            <cylinderGeometry args={[0.1, 0.1, 0.06, 14]} />
-          </mesh>
+      <group position={[0, -rope - 0.35, 0]}>
+        {/* 红绸竹骨灯身 */}
+        <mesh geometry={getLanternGeo()} material={getLanternMat(label)} />
+        {/* 上下深木镂空盖托 + 金边箍 */}
+        {[-0.32, 0.32].map((y) => (
+          <group key={y} position={[0, y, 0]}>
+            <mesh material={lanternWood}>
+              <cylinderGeometry args={[0.135, 0.135, 0.055, 8]} />
+            </mesh>
+            <mesh position={[0, y > 0 ? -0.028 : 0.028, 0]} rotation={[Math.PI / 2, 0, 0]} material={goldMat}>
+              <torusGeometry args={[0.132, 0.012, 6, 16]} />
+            </mesh>
+          </group>
         ))}
-        {[0, 1, 2, 3].map((i) => (
-          <mesh key={i} rotation={[0, (i * Math.PI) / 4, 0]} material={lanternRib}>
-            <torusGeometry args={[0.255, 0.006, 4, 24]} />
-          </mesh>
-        ))}
-        <mesh position={[0, -0.48, 0]} material={tasselMat}>
-          <coneGeometry args={[0.06, 0.28, 8]} />
+        {/* 顶部铜环 */}
+        <mesh position={[0, 0.36, 0]} material={goldMat}>
+          <torusGeometry args={[0.032, 0.008, 6, 12]} />
         </mesh>
-        {light && <pointLight color="#ff9a4a" intensity={intensity} distance={11} decay={1.6} />}
+        {/* 底部金环 + 丝结 + 多股垂穗 */}
+        <mesh position={[0, -0.37, 0]} material={goldMat}>
+          <torusGeometry args={[0.035, 0.009, 6, 12]} />
+        </mesh>
+        <mesh position={[0, -0.415, 0]} material={goldMat}>
+          <sphereGeometry args={[0.024, 10, 8]} />
+        </mesh>
+        <mesh position={[0, -0.54, 0]} material={tasselMat}>
+          <cylinderGeometry args={[0.022, 0.052, 0.24, 10]} />
+        </mesh>
+        {/* 柔和暖橘内发光光晕 */}
+        <sprite material={getHaloMat()} scale={[1.35, 1.35, 1]} />
+        {light && <pointLight color="#ff923c" intensity={intensity} distance={12.5} decay={1.55} />}
       </group>
     </group>
   );

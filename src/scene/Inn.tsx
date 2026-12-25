@@ -34,6 +34,8 @@ import {
   roomPlateTex,
   noticeTex,
   wineFlagTex,
+  blobShadowTex,
+  cornerShadowTex,
 } from '../game/canvasArt';
 
 type V3 = [number, number, number];
@@ -89,7 +91,7 @@ export function Cutaway({ box, mode, children }: { box: [number, number, number,
     let target = 1;
     if (mode === 'roof') target = inside || camInside ? 0 : 1;
     else target = inside && c.z > z1 - 0.6 ? 0 : 1; // 镜头在南墙外：整面墙隐藏（多层半透明叠加会形成灰雾）
-    if (R.debugShot === 'hall') target = 0;
+    if (R.debugShot === 'hall' || R.debugShot === 'pause') target = 0;
     // 上屋顶：立即恢复实体
     const k = target > op.current ? 14 : 7;
     op.current += (target - op.current) * (1 - Math.exp(-k * dt));
@@ -140,16 +142,27 @@ function WallTrim({ axis, at, from, to, inward, mat, low, h = HALL.h, skip = [] 
   return <>{els}</>;
 }
 
-/** 糊纸木格窗（双面发光纸） */
+/** 糊纸木格窗（立体凸出外框 + 窗台 + 暖光纸面 + 实体木棂条） */
 function LatticeWindow({ pos, rotY, w, h, mat }: { pos: V3; rotY: number; w: number; h: number; mat: THREE.Material }) {
   return (
     <group position={pos} rotation={[0, rotY, 0]}>
-      <Sign pos={[0, 0, 0.17]} w={w} h={h} map={latticeTex()} glow={0.35} />
-      <Sign pos={[0, 0, -0.17]} rot={[0, Math.PI, 0]} w={w} h={h} map={latticeTex()} glow={0.25} />
-      <Deco pos={[0, h / 2 + 0.06, 0]} size={[w + 0.24, 0.12, 0.42]} mat={mat} />
-      <Deco pos={[0, -h / 2 - 0.06, 0]} size={[w + 0.24, 0.12, 0.42]} mat={mat} />
-      <Deco pos={[-w / 2 - 0.06, 0, 0]} size={[0.12, h, 0.42]} mat={mat} />
-      <Deco pos={[w / 2 + 0.06, 0, 0]} size={[0.12, h, 0.42]} mat={mat} />
+      {/* 暖黄透光糊纸（位于 0.30m 墙面外侧，避免被墙体遮挡） */}
+      <Sign pos={[0, 0, 0.162]} w={w - 0.04} h={h - 0.04} map={latticeTex()} glow={0.45} />
+      <Sign pos={[0, 0, -0.162]} rot={[0, Math.PI, 0]} w={w - 0.04} h={h - 0.04} map={latticeTex()} glow={0.35} />
+      {/* 实体 3D 木棂十字格条（凸出纸面，消除贴纸感） */}
+      {[-1, 1].map((side) => (
+        <group key={side} position={[0, 0, side * 0.188]}>
+          <Deco pos={[0, 0, 0]} size={[w - 0.04, 0.045, 0.048]} mat={mat} />
+          <Deco pos={[-w * 0.25, 0, 0]} size={[0.045, h - 0.04, 0.048]} mat={mat} />
+          <Deco pos={[0, 0, 0]} size={[0.045, h - 0.04, 0.048]} mat={mat} />
+          <Deco pos={[w * 0.25, 0, 0]} size={[0.045, h - 0.04, 0.048]} mat={mat} />
+        </group>
+      ))}
+      {/* 凸出深木外框 + 宽大窗台 */}
+      <Deco pos={[0, h / 2 + 0.075, 0]} size={[w + 0.3, 0.14, 0.5]} mat={mat} />
+      <Deco pos={[0, -h / 2 - 0.075, 0]} size={[w + 0.38, 0.14, 0.58]} mat={mat} />
+      <Deco pos={[-w / 2 - 0.075, 0, 0]} size={[0.14, h + 0.04, 0.48]} mat={mat} />
+      <Deco pos={[w / 2 + 0.075, 0, 0]} size={[0.14, h + 0.04, 0.48]} mat={mat} />
     </group>
   );
 }
@@ -160,6 +173,7 @@ function Curtain({ pos, rotY, w, h }: { pos: V3; rotY: number; w: number; h: num
   const b = useRef<THREE.Mesh>(null);
   const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2f5d8a', roughness: 0.95, side: THREE.DoubleSide }), []);
   useFrame(({ clock }) => {
+    if (R.userPaused || R.tabHidden) return;
     const t = clock.elapsedTime;
     const near = R.playerPos.distanceTo(new THREE.Vector3(...pos)) < 1.4 ? 0.5 : 0;
     if (a.current) a.current.rotation.x = Math.sin(t * 1.7) * 0.04 + near;
@@ -179,7 +193,7 @@ function Curtain({ pos, rotY, w, h }: { pos: V3; rotY: number; w: number; h: num
   );
 }
 
-// ---------------- 楼梯 ----------------
+// ---------------- 楼梯（立柱架空木构 + 下方酒坛/木箱/扫帚杂物） ----------------
 function Stairs({ m }: { m: ReturnType<typeof useInnMats> }) {
   const s1len = Math.hypot(STAIR1.zStart - STAIR1.zEnd, STAIR1.y1 - STAIR1.y0);
   const s1ang = Math.atan2(STAIR1.y1 - STAIR1.y0, STAIR1.zStart - STAIR1.zEnd);
@@ -192,35 +206,74 @@ function Stairs({ m }: { m: ReturnType<typeof useInnMats> }) {
   for (let i = 0; i < n; i++) {
     const run = (STAIR1.zStart - STAIR1.zEnd) / n;
     const top = STAIR1.y0 + ((i + 1) * (STAIR1.y1 - STAIR1.y0)) / n;
-    steps.push(<Deco key={`a${i}`} pos={[cx1, top - 0.05, STAIR1.zStart - run * (i + 0.5)]} size={[w1, 0.1, run + 0.04]} mat={m.woodDark} />);
-    steps.push(<Deco key={`ar${i}`} pos={[cx1, top - 0.15, STAIR1.zStart - run * i - 0.02]} size={[w1 - 0.04, 0.2, 0.04]} mat={m.woodFrame} />);
+    steps.push(<Deco key={`a${i}`} pos={[cx1, top - 0.04, STAIR1.zStart - run * (i + 0.5)]} size={[w1, 0.08, run + 0.04]} mat={m.woodDark} />);
   }
   const d2 = STAIR2.z1 - STAIR2.z0;
   const cz2 = (STAIR2.z0 + STAIR2.z1) / 2;
   for (let i = 0; i < n; i++) {
     const run = (STAIR2.xStart - STAIR2.xEnd) / n;
     const top = STAIR2.y0 + ((i + 1) * (STAIR2.y1 - STAIR2.y0)) / n;
-    steps.push(<Deco key={`b${i}`} pos={[STAIR2.xStart - run * (i + 0.5), top - 0.05, cz2]} size={[run + 0.04, 0.1, d2]} mat={m.woodDark} />);
-    steps.push(<Deco key={`br${i}`} pos={[STAIR2.xStart - run * i - 0.02, top - 0.15, cz2]} size={[0.04, 0.2, d2 - 0.04]} mat={m.woodFrame} />);
+    steps.push(<Deco key={`b${i}`} pos={[STAIR2.xStart - run * (i + 0.5), top - 0.04, cz2]} size={[run + 0.04, 0.08, d2]} mat={m.woodDark} />);
   }
   const midZ1 = (STAIR1.zStart + STAIR1.zEnd) / 2;
   const midY1 = (STAIR1.y0 + STAIR1.y1) / 2;
   const midX2 = (STAIR2.xStart + STAIR2.xEnd) / 2;
   const midY2 = (STAIR2.y0 + STAIR2.y1) / 2;
+  const strawMat = useMemo(() => flat('#b89b5e', { rough: 0.95 }), []);
+  const bambooMat = useMemo(() => flat('#7d6138', { rough: 0.8 }), []);
   return (
     <group>
       {steps}
-      {/* 坡道碰撞（KCC 平滑上楼） */}
+      {/* 坡道与平台踏面碰撞（KCC 平滑上楼） */}
       <CuboidCollider args={[w1 / 2, 0.1, s1len / 2]} position={[cx1, midY1 - 0.1 / Math.cos(s1ang), midZ1]} rotation={[s1ang, 0, 0]} />
       <CuboidCollider args={[s2len / 2, 0.1, d2 / 2]} position={[midX2, midY2 - 0.1 / Math.cos(s2ang), cz2]} rotation={[0, 0, -s2ang]} />
-      {/* 楼梯下方实心（储物板壁） */}
-      <Block pos={[cx1, 0.4, (STAIR1.zEnd + midZ1) / 2]} size={[w1, 0.8, Math.abs(STAIR1.zEnd - midZ1)]} mat={m.woodPanel} />
-      <Block pos={[cx1, LANDING.y / 2, (LANDING.z0 + LANDING.z1) / 2]} size={[w1, LANDING.y, LANDING.z1 - LANDING.z0]} mat={m.woodPanel} />
-      <Block pos={[midX2, LANDING.y / 2, cz2]} size={[STAIR2.xStart - STAIR2.xEnd, LANDING.y, d2]} mat={m.woodPanel} />
+      {/* 休息平台厚木板 */}
+      <Block pos={[cx1, LANDING.y - 0.09, (LANDING.z0 + LANDING.z1) / 2]} size={[w1 + 0.08, 0.18, LANDING.z1 - LANDING.z0 + 0.08]} mat={m.woodDark} />
+
+      {/* 真实的立柱架空承重木构（移除原先实心大木块） */}
+      {[
+        [LANDING.x0 + 0.08, LANDING.z0 + 0.08, LANDING.y],
+        [LANDING.x1 - 0.08, LANDING.z0 + 0.08, LANDING.y],
+        [LANDING.x0 + 0.08, LANDING.z1 - 0.08, LANDING.y],
+        [LANDING.x1 - 0.08, LANDING.z1 - 0.08, LANDING.y],
+        [STAIR2.xEnd + 0.6, STAIR2.z0 + 0.08, 2.55],
+        [STAIR2.xEnd + 0.6, STAIR2.z1 - 0.08, 2.55],
+      ].map(([x, z, h], i) => (
+        <Block key={i} pos={[x, h / 2, z]} size={[0.16, h, 0.16]} mat={m.woodFrame} />
+      ))}
+      {/* 横撑与斜撑 */}
+      <Deco pos={[cx1, LANDING.y - 0.24, LANDING.z1 - 0.08]} size={[w1, 0.12, 0.12]} mat={m.woodFrame} />
+      <Deco pos={[cx1, 0.48, LANDING.z0 + 0.08]} size={[w1, 0.09, 0.09]} mat={m.woodFrame} />
+      <Deco pos={[midX2, 1.35, STAIR2.z1 - 0.08]} size={[STAIR2.xStart - STAIR2.xEnd - 0.3, 0.1, 0.1]} mat={m.woodFrame} />
+
+      {/* 楼梯下方架空杂物：叠放木箱 + 粗陶酒坛 + 斜靠竹扫帚 */}
+      <group position={[6.7, 0, -4.95]}>
+        <Block pos={[0, 0.32, 0]} size={[0.72, 0.64, 0.68]} mat={m.woodPanel} />
+        <Deco pos={[0.04, 0.9, 0.02]} size={[0.56, 0.52, 0.56]} rot={[0, 0.25, 0]} mat={m.woodDark} />
+        <group position={[0.92, 0, 0.15]}>
+          <JarVisual scale={0.85} />
+        </group>
+        <group position={[1.48, 0, -0.18]}>
+          <JarVisual scale={0.72} />
+        </group>
+        <group position={[1.18, 0, -0.32]}>
+          <JarVisual scale={0.68} />
+        </group>
+        {/* 斜靠立柱的竹扫帚 */}
+        <group position={[-0.62, 0.05, 0.42]} rotation={[0.16, 0.2, -0.24]}>
+          <mesh position={[0, 0.78, 0]} material={bambooMat} castShadow>
+            <cylinderGeometry args={[0.018, 0.02, 1.48, 8]} />
+          </mesh>
+          <mesh position={[0, 0.16, 0]} material={strawMat} castShadow>
+            <coneGeometry args={[0.15, 0.38, 10]} />
+          </mesh>
+        </group>
+      </group>
+
       {/* 斜梁 */}
-      <Deco pos={[STAIR1.x0 - 0.04, midY1 - 0.15, midZ1]} size={[0.1, 0.36, s1len]} rot={[s1ang, 0, 0]} mat={m.woodFrame} />
-      <Deco pos={[STAIR1.x1 + 0.04, midY1 - 0.15, midZ1]} size={[0.1, 0.36, s1len]} rot={[s1ang, 0, 0]} mat={m.woodFrame} />
-      <Deco pos={[midX2, midY2 - 0.15, STAIR2.z1 + 0.04]} size={[s2len, 0.36, 0.1]} rot={[0, 0, -s2ang]} mat={m.woodFrame} />
+      <Deco pos={[STAIR1.x0 - 0.04, midY1 - 0.15, midZ1]} size={[0.1, 0.34, s1len]} rot={[s1ang, 0, 0]} mat={m.woodFrame} />
+      <Deco pos={[STAIR1.x1 + 0.04, midY1 - 0.15, midZ1]} size={[0.1, 0.34, s1len]} rot={[s1ang, 0, 0]} mat={m.woodFrame} />
+      <Deco pos={[midX2, midY2 - 0.15, STAIR2.z1 + 0.04]} size={[s2len, 0.34, 0.1]} rot={[0, 0, -s2ang]} mat={m.woodFrame} />
       {/* 木扶手（方格栏杆） */}
       <group position={[STAIR1.x0, midY1, midZ1]} rotation={[s1ang, Math.PI / 2, 0]}>
         <Railing pos={[0, 0, 0]} len={s1len} mat={m.woodFrame} />
@@ -232,9 +285,11 @@ function Stairs({ m }: { m: ReturnType<typeof useInnMats> }) {
         <Railing pos={[0, 0, 0]} len={s2len} mat={m.woodFrame} />
       </group>
       <Railing pos={[LANDING.x1, LANDING.y, (LANDING.z0 + LANDING.z1) / 2]} len={LANDING.z1 - LANDING.z0} rotY={Math.PI / 2} mat={m.woodFrame} />
-      {/* 楼梯起步望柱 */}
+      {/* 楼梯起步望柱 + 雕花柱头 */}
       <Block pos={[STAIR1.x0, 0.65, STAIR1.zStart + 0.05]} size={[0.16, 1.3, 0.16]} mat={m.woodFrame} />
       <Block pos={[STAIR1.x1, 0.65, STAIR1.zStart + 0.05]} size={[0.16, 1.3, 0.16]} mat={m.woodFrame} />
+      <Deco pos={[STAIR1.x0, 1.35, STAIR1.zStart + 0.05]} size={[0.2, 0.1, 0.2]} mat={m.woodDark} />
+      <Deco pos={[STAIR1.x1, 1.35, STAIR1.zStart + 0.05]} size={[0.2, 0.1, 0.2]} mat={m.woodDark} />
     </group>
   );
 }
@@ -244,6 +299,7 @@ function Counter({ m }: { m: ReturnType<typeof useInnMats> }) {
   const len = COUNTER.z1 - COUNTER.z0;
   const cz = (COUNTER.z0 + COUNTER.z1) / 2;
   const x = COUNTER.x;
+  const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c49642', metalness: 0.72, roughness: 0.34 }), []);
   const beads = useMemo(() => {
     const parts: THREE.BufferGeometry[] = [];
     for (let r = 0; r < 9; r++)
@@ -273,16 +329,33 @@ function Counter({ m }: { m: ReturnType<typeof useInnMats> }) {
   });
   return (
     <group>
-      {/* L 型柜台 */}
+      {/* L 型柜台 + 倒角台面 + 底座踢脚线 */}
       <Block pos={[x, COUNTER.h / 2, cz]} size={[COUNTER.depth, COUNTER.h, len]} mat={m.woodDark} cam />
       <Block pos={[(x + HALL.x0) / 2 - 0.1, COUNTER.h / 2, COUNTER.z1 - 0.35]} size={[x - HALL.x0 - 0.2, COUNTER.h, COUNTER.depth]} mat={m.woodDark} />
-      <Deco pos={[x + 0.05, COUNTER.h + 0.04, cz]} size={[COUNTER.depth + 0.18, 0.08, len + 0.12]} mat={m.woodFrame} />
-      <Deco pos={[(x + HALL.x0) / 2 - 0.1, COUNTER.h + 0.04, COUNTER.z1 - 0.35]} size={[x - HALL.x0, 0.08, COUNTER.depth + 0.12]} mat={m.woodFrame} />
-      {/* 柜台正面嵌板 + 红菱形斗方 */}
-      {[-2, -1, 0, 1, 2].map((i) => (
-        <Deco key={i} pos={[x + COUNTER.depth / 2 + 0.02, 0.55, cz + i * (len / 5)]} size={[0.03, 0.75, len / 5 - 0.16]} mat={m.woodPanel} />
-      ))}
-      <Sign pos={[x + COUNTER.depth / 2 + 0.05, 0.6, cz]} rot={[0, Math.PI / 2, 0]} w={0.7} h={0.7} map={doufangTex('福')} />
+      <Deco pos={[x + 0.05, COUNTER.h + 0.045, cz]} size={[COUNTER.depth + 0.22, 0.065, len + 0.16]} mat={m.woodFrame} />
+      <Deco pos={[x + 0.04, COUNTER.h + 0.005, cz]} size={[COUNTER.depth + 0.14, 0.04, len + 0.08]} mat={m.woodPanel} />
+      <Deco pos={[(x + HALL.x0) / 2 - 0.1, COUNTER.h + 0.045, COUNTER.z1 - 0.35]} size={[x - HALL.x0 + 0.06, 0.065, COUNTER.depth + 0.16]} mat={m.woodFrame} />
+      <Deco pos={[x + COUNTER.depth / 2 + 0.02, 0.07, cz]} size={[0.06, 0.14, len + 0.04]} mat={m.woodFrame} />
+      {/* 柜台正面雕框嵌板 + 四角铜铆钉 + 红菱形斗方 */}
+      {[-2, -1, 0, 1, 2].map((i) => {
+        const pz = cz + i * (len / 5);
+        const pw = len / 5 - 0.18;
+        return (
+          <group key={i}>
+            <Deco pos={[x + COUNTER.depth / 2 + 0.025, 0.56, pz]} size={[0.04, 0.72, pw]} mat={m.woodPanel} />
+            <Deco pos={[x + COUNTER.depth / 2 + 0.042, 0.93, pz]} size={[0.03, 0.045, pw + 0.04]} mat={m.woodFrame} />
+            <Deco pos={[x + COUNTER.depth / 2 + 0.042, 0.19, pz]} size={[0.03, 0.045, pw + 0.04]} mat={m.woodFrame} />
+            {[-1, 1].map((dy) =>
+              [-1, 1].map((dz) => (
+                <mesh key={`${dy}${dz}`} position={[x + COUNTER.depth / 2 + 0.052, 0.56 + dy * 0.3, pz + dz * (pw * 0.42)]} material={brass}>
+                  <sphereGeometry args={[0.015, 8, 6]} />
+                </mesh>
+              )),
+            )}
+          </group>
+        );
+      })}
+      <Sign pos={[x + COUNTER.depth / 2 + 0.06, 0.58, cz]} rot={[0, Math.PI / 2, 0]} w={0.7} h={0.7} map={doufangTex('福')} />
       {/* 算盘 */}
       <group position={[x + 0.05, COUNTER.h + 0.12, cz + 0.6]} rotation={[0, Math.PI / 2, 0]}>
         <Deco pos={[0, -0.02, 0]} size={[0.5, 0.03, 0.26]} mat={m.woodFrame} />
@@ -531,6 +604,48 @@ function Facade({ m }: { m: ReturnType<typeof useInnMats> }) {
   );
 }
 
+/** 大堂接触暗部 AO：墙脚柔和阴影带 + 主柱底座暗圈 + 柜台/楼梯下方柔和接触暗影 */
+function HallAO() {
+  const edgeMat = useMemo(() => new THREE.MeshBasicMaterial({ map: cornerShadowTex(), transparent: true, opacity: 0.9, depthWrite: false }), []);
+  const blobMat = useMemo(() => new THREE.MeshBasicMaterial({ map: blobShadowTex(), transparent: true, opacity: 0.62, depthWrite: false }), []);
+  const w = HALL.x1 - HALL.x0;
+  const d = HALL.z1 - HALL.z0;
+  return (
+    <group renderOrder={1}>
+      {/* 四面墙脚接触阴影带 */}
+      <mesh position={[0, 0.012, HALL.z0 + 0.72]} rotation={[-Math.PI / 2, 0, 0]} material={edgeMat}>
+        <planeGeometry args={[w - 0.3, 1.3]} />
+      </mesh>
+      <mesh position={[0, 0.012, HALL.z1 - 0.72]} rotation={[-Math.PI / 2, 0, Math.PI]} material={edgeMat}>
+        <planeGeometry args={[w - 0.3, 1.3]} />
+      </mesh>
+      <mesh position={[HALL.x0 + 0.72, 0.012, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} material={edgeMat}>
+        <planeGeometry args={[d - 0.3, 1.3]} />
+      </mesh>
+      <mesh position={[HALL.x1 - 0.72, 0.012, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]} material={edgeMat}>
+        <planeGeometry args={[d - 0.3, 1.3]} />
+      </mesh>
+      {/* 柜台前侧地面阴影带 */}
+      <mesh position={[COUNTER.x + COUNTER.depth / 2 + 0.55, 0.014, (COUNTER.z0 + COUNTER.z1) / 2]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} material={edgeMat}>
+        <planeGeometry args={[COUNTER.z1 - COUNTER.z0 + 0.4, 1.1]} />
+      </mesh>
+      {/* 两根朱红主柱底座柔和接触暗影 */}
+      {[
+        [-1.6, 0.5],
+        [3.3, 0.5],
+      ].map(([x, z], i) => (
+        <mesh key={i} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, 0]} material={blobMat}>
+          <planeGeometry args={[1.65, 1.65]} />
+        </mesh>
+      ))}
+      {/* 楼梯下方杂物区接触暗影 */}
+      <mesh position={[7.4, 0.014, -4.8]} rotation={[-Math.PI / 2, 0, 0]} material={blobMat}>
+        <planeGeometry args={[3.4, 2.2]} />
+      </mesh>
+    </group>
+  );
+}
+
 // ---------------- 主体 ----------------
 export function Inn() {
   const m = useInnMats();
@@ -593,26 +708,38 @@ export function Inn() {
         <RoofColliders />
       </RigidBody>
 
+      {/* ---- 大堂接触暗部 AO（墙脚 / 柱底 / 柜台底，增强空间厚重感且零性能开销） ---- */}
+      <HallAO />
+
       {/* ---- 室内墙面木框架 ---- */}
       <WallTrim axis="z" at={zN} from={xW} to={xE} inward={1} mat={m.woodFrame} low={m.plasterLow} skip={[[DOOR_YARD.x0, DOOR_YARD.x1]]} />
       <WallTrim axis="x" at={xW} from={zN} to={zS} inward={1} mat={m.woodFrame} low={m.plasterLow} skip={[[DOOR_KITCHEN.z0, DOOR_KITCHEN.z1]]} />
       <WallTrim axis="x" at={xE} from={zN} to={zS} inward={-1} mat={m.woodFrame} low={m.plasterLow} skip={[[DOOR_EAST.z0, DOOR_EAST.z1]]} />
       <WallTrim axis="x" at={xE} from={zN} to={zS} inward={1} mat={m.woodFrame} low={m.brick} skip={[[DOOR_EAST.z0, DOOR_EAST.z1]]} />
 
-      {/* ---- 二楼厢房门（糊纸木格） ---- */}
+      {/* ---- 二楼厢房门（立体深木门框 + 凸出木格棂 + 暖光糊纸） ---- */}
       {[
         [-6.2, '天字一号房'],
         [-1.4, '天字二号房'],
         [2.8, '地字一号房'],
         [8.2, '掌柜房'],
       ].map(([x, label]) => (
-        <group key={label as string} position={[x as number, GALLERY.y, zN + 0.17]}>
-          <Deco pos={[0, 1.15, 0.02]} size={[1.7, 2.3, 0.06]} mat={m.woodFrame} />
+        <group key={label as string} position={[x as number, GALLERY.y, zN + 0.16]}>
+          {/* 立体门框 + 门楣 + 门槛 */}
+          <Deco pos={[0, 2.34, 0.08]} size={[1.92, 0.14, 0.2]} mat={m.woodFrame} />
+          <Deco pos={[0, 0.05, 0.07]} size={[1.82, 0.1, 0.18]} mat={m.woodFrame} />
+          <Deco pos={[-0.88, 1.18, 0.07]} size={[0.14, 2.28, 0.18]} mat={m.woodFrame} />
+          <Deco pos={[0.88, 1.18, 0.07]} size={[0.14, 2.28, 0.18]} mat={m.woodFrame} />
+          <Deco pos={[0, 1.18, 0.05]} size={[0.07, 2.2, 0.1]} mat={m.woodFrame} />
           {[-0.4, 0.4].map((dx) => (
-            <Sign key={dx} pos={[dx, 1.35, 0.06]} w={0.7} h={1.2} map={latticeTex()} glow={0.45} />
+            <group key={dx}>
+              <Sign pos={[dx, 1.48, 0.04]} w={0.72} h={1.32} map={latticeTex()} glow={0.48} />
+              <Deco pos={[dx, 1.48, 0.068]} size={[0.72, 0.036, 0.036]} mat={m.woodFrame} />
+              <Deco pos={[dx, 1.48, 0.068]} size={[0.036, 1.32, 0.036]} mat={m.woodFrame} />
+            </group>
           ))}
-          <Deco pos={[0, 0.4, 0.06]} size={[1.5, 0.6, 0.03]} mat={m.woodPanel} />
-          <Sign pos={[0, 2.62, 0.08]} w={0.22} h={0.82} map={roomPlateTex(label as string)} />
+          <Deco pos={[0, 0.44, 0.06]} size={[1.6, 0.72, 0.05]} mat={m.woodPanel} />
+          <Sign pos={[0, 2.7, 0.1]} w={0.22} h={0.82} map={roomPlateTex(label as string)} />
         </group>
       ))}
 
@@ -630,14 +757,14 @@ export function Inn() {
       <Curtain pos={[(DOOR_YARD.x0 + DOOR_YARD.x1) / 2, 0, zN + 0.2]} rotY={0} w={DOOR_YARD.x1 - DOOR_YARD.x0} h={DOOR_YARD.h} />
       <Curtain pos={[xW + 0.2, 0, (DOOR_KITCHEN.z0 + DOOR_KITCHEN.z1) / 2]} rotY={Math.PI / 2} w={DOOR_KITCHEN.z1 - DOOR_KITCHEN.z0} h={DOOR_KITCHEN.h} />
 
-      {/* ---- 大红灯笼（室内暖光） ---- */}
-      <Lantern pos={[-4.2, H - 0.3, 1.0]} rope={1.1} light intensity={15} />
-      <Lantern pos={[1.0, H - 0.3, 3.4]} rope={1.1} light intensity={15} />
-      <Lantern pos={[5.4, H - 0.3, 0.2]} rope={1.1} light intensity={13} />
-      <Lantern pos={[-1.6, H - 0.3, -3.6]} rope={1.6} />
-      <Lantern pos={[3.3, H - 0.3, 5.6]} rope={1.6} />
-      <Lantern pos={[-8.6, GALLERY.y - 0.3, -6.6]} rope={0.3} scale={0.8} />
-      <Lantern pos={[6.8, GALLERY.y - 0.3, -6.9]} rope={0.3} scale={0.8} />
+      {/* ---- 大红灯笼（室内暖橘光与门外暮色形成冷暖对比） ---- */}
+      <Lantern pos={[-4.2, H - 0.3, 1.0]} rope={1.1} light intensity={16} label="福" />
+      <Lantern pos={[1.0, H - 0.3, 3.4]} rope={1.1} light intensity={16} label="酒" />
+      <Lantern pos={[5.4, H - 0.3, 0.2]} rope={1.1} light intensity={14} label="福" />
+      <Lantern pos={[-1.6, H - 0.3, -3.6]} rope={1.6} label="酒" />
+      <Lantern pos={[3.3, H - 0.3, 5.6]} rope={1.6} label="福" />
+      <Lantern pos={[-8.6, GALLERY.y - 0.3, -6.6]} rope={0.3} scale={0.8} label="福" />
+      <Lantern pos={[6.8, GALLERY.y - 0.3, -6.9]} rope={0.3} scale={0.8} label="酒" />
       {/* 柜台油灯 */}
       <group position={[COUNTER.x, COUNTER.h + 0.15, COUNTER.z0 + 0.4]}>
         <mesh material={flat('#6b4a2a')}>
@@ -646,7 +773,7 @@ export function Inn() {
         <mesh position={[0, 0.12, 0]} material={flat('#ffcf80', { emissive: '#ffb050', ei: 3 })}>
           <sphereGeometry args={[0.035, 8, 6]} />
         </mesh>
-        <pointLight position={[0, 0.3, 0]} color="#ffcf80" intensity={4} distance={6} decay={1.8} />
+        <pointLight position={[0, 0.3, 0]} color="#ffcf80" intensity={4.5} distance={6.5} decay={1.8} />
       </group>
 
       <Facade m={m} />
